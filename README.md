@@ -73,7 +73,7 @@ git clone https://github.com/pier0074/claude-html ~/claude-html
 cd ~/claude-html && ./install.sh
 ```
 
-For a given release, add `--branch v3.8.8` to the clone;
+For a given release, add `--branch v3.8.9` to the clone;
 [CHANGELOG.md](CHANGELOG.md) says what each one brought.
 
 A Mac needs nothing else (it uses `osascript`, or node if present). Linux
@@ -113,9 +113,10 @@ bash tests/run-all.sh    # every test suite, macOS and Linux
 ## Uninstall
 
 ```bash
-cd ~/claude-html && ./install.sh --uninstall
+claude-html --uninstall
 ```
 
+From any folder; `./install.sh --uninstall` in the clone does the same.
 Removes the command, the helper app or link handler and its hooks; keeps the
 pages, archives and conf. Erasing every trace:
 [docs/DETAILS.md](docs/DETAILS.md#uninstall).

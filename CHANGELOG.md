@@ -5,6 +5,18 @@ fixes, a minor adds without breaking, a major needs something from you
 (usually `./install.sh` again). To update: `claude-html --update`; before
 3.1.0, `git checkout main && git pull && ./install.sh`.
 
+## 3.8.9 — 2026-12-01
+
+- `claude-html --uninstall` uninstalls, from any folder: it runs
+  `./install.sh --uninstall` in the clone the command leads to, which
+  still works as before. It is in `claude-html --help`, and the README,
+  SETUP.md and DETAILS.md show it.
+- Tests: a gate stopped part way gives itself five seconds of clock to
+  stop its suites, not 25 looks that a loaded machine can stretch past
+  thirty seconds; the test of it waits up to two minutes, and starts the
+  copy it stops with INT, HUP and TERM at their defaults, as a gate run
+  in the background (as a release runs it) hands INT on ignored.
+
 ## 3.8.8 — 2026-11-26
 
 - Releases: nothing goes to the public CI repository before the lines a

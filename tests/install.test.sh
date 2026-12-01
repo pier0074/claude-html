@@ -318,6 +318,33 @@ check "  and the guard's hooks, the timeout upgraded or not" "$(grep -c 'guard.s
 check "  and its own state in ~/.claude, leaving the conf and the archive list" \
   "$(ls -A "$H/.claude" | grep -c "^\.claude-html") $(exists "$CONF") $(exists "$H/.claude/claude-html.archives")" "0 yes yes"
 
+# ── claude-html --uninstall: install.sh's, from the command itself ──
+# The same install and the same state, uninstalled once by install.sh and
+# once by the command, typed in another folder through a relative symlink to
+# the one on PATH: the same words, the same settings.json, the same ~/.claude.
+own_state() {
+  for f in .claude-html.update .claude-html.guard .claude-html.limits .claude-html-update.command; do : > "$H/.claude/$f"; done
+  mkdir -p "$H/.claude/.claude-html-guard"; : > "$H/.claude/.claude-html-guard/sess"
+}
+install; own_state
+clean_env bash "$C/install.sh" --uninstall > "$T/un-script.out" 2>&1
+cp "$H/.claude/settings.json" "$T/un-script.json"; ls -A "$H/.claude" > "$T/un-script.ls"
+install; own_state
+B="$(cat "$H/.claude/settings.json")"
+clean_env "$H/.local/bin/claude-html" --uninstall extra > /dev/null 2>&1; r1=$?
+clean_env "$H/.local/bin/claude-html" --force --uninstall > /dev/null 2>&1; r2=$?
+check "claude-html --uninstall with anything else refuses, changing nothing" \
+  "$r1 $r2 $(readlink "$H/.local/bin/claude-html") $([ "$(cat "$H/.claude/settings.json")" = "$B" ] && echo same)" "2 2 $C/claude-html same"
+mkdir -p "$T/links"; ln -s "../home/.local/bin/claude-html" "$T/links/claude-html"
+( cd "$T/here" && clean_env "$T/links/claude-html" --uninstall ) > "$T/un-cmd.out" 2>&1; rc=$?
+ls -A "$H/.claude" > "$T/un-cmd.ls"
+check "claude-html --uninstall, from another folder through a symlink, ends well" \
+  "$rc $([ -L "$H/.local/bin/claude-html" ] && echo there || echo gone)" "0 gone"
+check "  saying what ./install.sh --uninstall says" "$(cat "$T/un-cmd.out")" "$(cat "$T/un-script.out")"
+check "  and leaving settings.json as it does" "$(cat "$H/.claude/settings.json")" "$(cat "$T/un-script.json")"
+check "  and ~/.claude as it does, the conf kept" "$(cat "$T/un-cmd.ls") $(exists "$CONF")" "$(cat "$T/un-script.ls") yes"
+check "  the hooks gone" "$(grep -c 'guard.sh\|save-conversation.sh' "$H/.claude/settings.json")" 0
+
 # ── the status line: one slot, ours, or ours around yours ─────────────
 # An install from before it (3.2.1) has hooks and no statusLine: the
 # update's install puts ours in the empty slot. Someone else's is wrapped,

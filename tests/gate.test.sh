@@ -40,6 +40,12 @@ echo \$\$ >> '$PIDS'
 wait
 EOF
 
+# What starts the copy under test with its signals at their defaults (see
+# below); without perl, as it is, and INT then passes only from a terminal.
+RESET=()
+command -v perl >/dev/null 2>&1 &&
+  RESET=(perl -e '$SIG{$_} = "DEFAULT" for qw(INT HUP TERM); exec @ARGV or die "exec: $!\n"')
+
 # Every process the suite's two parts started, once they are all there.
 started() { [ -f "$PIDS" ] && [ "$(grep -c . "$PIDS")" -ge 14 ]; }
 alive() { local n=0 p; for p in $(cat "$PIDS" 2>/dev/null); do
@@ -49,8 +55,13 @@ for how in TERM INT HUP; do
   rm -f "$PIDS"
   # In a group of its own, as a command typed at a terminal is: started in
   # the background without one, a shell ignores INT from the start for good.
+  # And with INT, HUP and TERM back to their defaults: run from a gate that
+  # was itself started in the background (as release.sh starts it), this
+  # suite inherits INT ignored, which no shell can trap again, and the copy
+  # under test would never see the INT it is sent. perl resets them, then
+  # becomes the command; a terminal's Ctrl-C never comes with INT ignored.
   set -m
-  env -i CLAUDE_HTML_NO_SCREEN="$T/shown" HOME="$T/home" PATH="$PATH" TMPDIR="$T/tmp" \
+  ${RESET[@]+"${RESET[@]}"} env -i CLAUDE_HTML_NO_SCREEN="$T/shown" HOME="$T/home" PATH="$PATH" TMPDIR="$T/tmp" \
     CLAUDE_HTML_TEST_LOCK="$T/lock" CLAUDE_HTML_TEST_JOBS=2 \
     bash "$C/tests/run-all.sh" > "$T/out" 2>&1 &
   rp=$!; set +m
@@ -58,8 +69,10 @@ for how in TERM INT HUP; do
   check "$how: both parts of the suite and their children started" "$(started && alive)" 14
   check "$how: the run holds its lock" "$(cat "$T/lock/pid" 2>/dev/null)" "$rp"
   kill -"$how" "$rp"
-  # Not waiting forever on a copy that does not stop.
-  i=0; while kill -0 "$rp" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+  # Not waiting forever on a copy that does not stop; but two minutes of
+  # clock, as its cleanup on a loaded machine can take more than thirty
+  # seconds, and killing it then fails the checks below for nothing.
+  end=$((SECONDS + 120)); while kill -0 "$rp" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 0.1; done
   kill -KILL "$rp" 2>/dev/null
   # (Its end not reported as a job's, it is one only to have a group.)
   { wait "$rp"; rc=$?; } 2>/dev/null

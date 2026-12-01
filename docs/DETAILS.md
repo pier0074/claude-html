@@ -155,10 +155,12 @@ change only their own line, so a later bare `./install.sh` keeps them.
 ### Uninstall
 
 ```bash
-cd ~/claude-html && ./install.sh --uninstall
+claude-html --uninstall
 ```
 
-It removes the `claude-html` command (one leading to this clone), the helper
+It runs `./install.sh --uninstall` in the clone the command leads to, from
+any folder; that still works too. It removes the `claude-html` command (one
+leading to this clone), the helper
 app or Linux link handler, its own hooks, and its state in `~/.claude`
 (update logs, the guard's pending answers, update launchers). It keeps the
 pages, archives, conf and `cleanupPeriodDays`. Nothing is saved after.

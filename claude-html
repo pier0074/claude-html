@@ -18,6 +18,14 @@ HERE="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 VERSION="$(cat "$HERE/VERSION" 2>/dev/null || echo unknown)"
 case "${1:-}" in --version|-V) echo "claude-html $VERSION"; exit 0 ;; esac
 
+# Uninstalling is install.sh's, from the clone this command leads to. exec:
+# the symlink this was reached through is among what it removes, and nothing
+# of this script is left running to be read after that.
+if [ "${1:-}" = --uninstall ]; then
+  [ $# = 1 ] || { echo "claude-html --uninstall takes nothing else" >&2; exit 2; }
+  exec bash "$HERE/install.sh" --uninstall
+fi
+
 # Updating: the word after --update says which kind. Worked out before the
 # conf is read, because what the environment says about the daily check is
 # reported apart from what the conf says.
@@ -194,6 +202,7 @@ for arg in "$@"; do
     --guard) GUARD=1 ;;
     --limits|--limits-apply) echo "claude-html $arg comes first: claude-html --limits [status|add|remove|rules|budget|notify|on|off]" >&2; exit 2 ;;
     --config|--settings-apply) echo "claude-html $arg comes first: claude-html --config [set KEY=VALUE…|unset KEY…|safe|forget-safe [ID…]|edit-list]" >&2; exit 2 ;;
+    --uninstall) echo "claude-html --uninstall comes alone: claude-html --uninstall" >&2; exit 2 ;;
     --yes|-y) YES=true ;;
     -h|--help)
       echo "claude-html            rebuild what changed, open the index"
@@ -219,6 +228,7 @@ for arg in "$@"; do
       echo "claude-html --config               every setting: its value, where it comes from, its default"
       echo "claude-html --config set KEY=VALUE … | unset KEY … | forget-safe   (KEY with or without CLAUDE_HTML_)"
       echo "claude-html --config safe | forget-safe [ID…] | edit-list   the guard's safe values, by id; the own list in your editor"
+      echo "claude-html --uninstall      remove the command, the helper and the hooks; your pages and archives stay"
       exit 0 ;;
     *) if [ -n "$GUARD" ] && [ -z "$GUARDARG" ]; then GUARDARG="$arg"
        elif [ -n "$GUARD" ] && [ "$GUARDARG" = wait ]; then

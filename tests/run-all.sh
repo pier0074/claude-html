@@ -97,11 +97,13 @@ trap 'rm -rf "$OUTD"; [ "$GLOCK" = off ] || [ "$(cat "$GLOCK/pid" 2>/dev/null)" 
 PGIDS=""
 stopped() {   # signal, status
   trap '' INT TERM HUP
-  local g i=0 a
+  local g a end=$((SECONDS + 5))
   for g in $PGIDS; do kill -TERM -- "-$g" 2>/dev/null; done
-  while [ $i -lt 25 ]; do
+  # Five seconds of clock, not a count of looks: on a loaded machine one
+  # look (ps -A) can take a second, and 25 of them outlast whoever waits.
+  while [ "$SECONDS" -lt "$end" ]; do
     a="$(ps -A -o pgid= -o stat= 2>/dev/null | awk -v g=" $PGIDS " 'index(g, " " $1 " ") && $2 !~ /^Z/' | grep -c .)"
-    [ "$a" = 0 ] && break; sleep 0.2; i=$((i + 1))
+    [ "$a" = 0 ] && break; sleep 0.2
   done
   for g in $PGIDS; do kill -KILL -- "-$g" 2>/dev/null; done
   LSREG_U=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister

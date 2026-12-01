@@ -554,7 +554,7 @@ claude-html's (`bash '<clone>/statusline.sh' --wrap '<your command>'`,
 your `padding` and other fields as they were), it is run first with the
 same JSON, its output shown first, then claude-html's part. A command of
 yours that fails or takes more than three seconds costs its own part only.
-`./install.sh --uninstall` gives yours back exactly; a re-run changes
+`claude-html --uninstall` gives yours back exactly; a re-run changes
 nothing.
 
 **Stop rules.** A rule says: from this weekday and time until the weekly
@@ -752,7 +752,7 @@ They are added beside the hooks you have; yours are read, never rewritten.
 later bare `./install.sh` (which is what an update runs) leaves them out
 while the conf says `CLAUDE_HTML_GUARD=off`.
 An install from before the guard gets them on the next `./install.sh`.
-`./install.sh --uninstall` removes only these.
+`claude-html --uninstall` removes only these.
 
 ## Transcript cleanup
 
@@ -799,11 +799,12 @@ installer says so if it is under a year. Uninstalling leaves it as it is.
 | `claude-html --update list` | every release there is, newest first; changes nothing |
 | `claude-html --update status` | what is installed, what is newest, and the daily check; changes nothing (`--check` too) |
 | `claude-html --update on\|off` | the daily check for a new release, and its notice |
+| `claude-html --uninstall` | remove the command, the helper and the hooks: `./install.sh --uninstall` in its clone, from any folder |
 | `claude-html --help` | the short list (`-h`) |
 | `./install.sh` | install with the defaults; safe to run again |
 | `./install.sh --out DIR` / `--root DIR` | install with the pages or the projects root elsewhere |
 | `./install.sh --no-guard` | install without the [guard](#guard) |
-| `./install.sh --uninstall` | remove the command, the helper and the hooks |
+| `./install.sh --uninstall` | the same as `claude-html --uninstall` |
 | `./install.sh --help` | every option, with the defaults filled in |
 
 ## Updating
