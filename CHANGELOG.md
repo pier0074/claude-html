@@ -5,6 +5,12 @@ fixes, a minor adds without breaking, a major needs something from you
 (usually `./install.sh` again). To update: `claude-html --update`; before
 3.1.0, `git checkout main && git pull && ./install.sh`.
 
+## 3.9.1 — 2026-12-09
+
+- The tests run on GitHub for a branch or a pull request, no longer a
+  second time for a release's tag: the same commit, run twice, could show
+  red only because no macOS runner was free.
+
 ## 3.9.0 — 2026-12-09
 
 - **Stop rules now mean something different.** Each rule is a ceiling

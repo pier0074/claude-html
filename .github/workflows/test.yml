@@ -2,8 +2,12 @@
 # osascript engine and the BSD userland, Ubuntu for node and GNU — and the
 # backend suite on macOS proves the two engines produce byte-identical pages.
 name: tests
+# Branches only: a release tag points at a commit its branch already ran,
+# and a second run of the same commit only adds a chance to go red for
+# want of a runner.
 on:
   push:
+    branches: ['**']
   pull_request:
 jobs:
   test:
