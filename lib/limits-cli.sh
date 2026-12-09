@@ -28,8 +28,8 @@ claude-html --limits on|off
 EOF
 }
 
-# A rule in words: "from Fri 20:00, stop at 80 %".
-ch_lim_words() { printf 'from %s, stop at %s %%' "${CH_LIM_RL[$1]}" "${CH_LIM_RP[$1]}"; }
+# A rule in words: "until Fri 20:00, stop at 80 %".
+ch_lim_words() { printf 'until %s, stop at %s %%' "${CH_LIM_RL[$1]}" "${CH_LIM_RP[$1]}"; }
 
 ch_lim_tilde() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
 
@@ -57,22 +57,21 @@ ch_lim_show() {
   echo "claude-html limits  $(ch_lim_tilde "$CONF")"
   echo
   [ -n "$CH_LIM_ON" ] || echo "  Limits off: no stop, no announcement, no budget warning, no banner · claude-html --limits on"
-  ch_lim_week; ch_lim_rule_starts >/dev/null 2>&1
+  ch_lim_week; ch_lim_rule_starts >/dev/null 2>&1; ch_lim_current
   if [ "$CH_LIM_N" = 0 ]; then
     echo "  Stop rules     none · claude-html --limits add \"fri 20:00 80%\""
   else
     i=1
     while [ $i -le "$CH_LIM_N" ]; do
       since=""
-      if [ -n "${CH_LIM_RS[$i]:-}" ] && [ "${CH_LIM_RS[$i]}" -le "$CH_NOW" ] && [ "$CH_NOW" -lt "$CH_WR" ]; then
-        since="   in force since ${CH_LIM_RL[$i]}"
-      fi
+      [ "$i" = "$CH_LIM_CUR" ] && since="   in force now"
       if [ $i = 1 ]; then printf '  Stop rules     %s  %s%s\n' "$i" "$(ch_lim_words $i)" "$since"
       else printf '                 %s  %s%s\n' "$i" "$(ch_lim_words $i)" "$since"; fi
       i=$((i + 1))
     done
-    echo "                 gentle: asks on a new prompt; a running task is never interrupted"
-    echo "                 announced once in Claude Code before a rule starts, and when it starts"
+    echo "                 gentle: asks on a new prompt you type; agents' reports go through, new agents are refused"
+    echo "                 each a ceiling until its time, from the weekly reset; after the last, none until the reset"
+    echo "                 announced once in Claude Code when the week nears the ceiling in force"
   fi
   [ -z "$CH_LIM_BAD" ] || echo "  Ignored        $CH_LIM_BAD (a rule is written \"fri 20:00 80%\")"
   if [ "$CH_LIM_BC" -gt 0 ]; then
@@ -154,7 +153,7 @@ ch_lim_cli() {
       i=1
       while [ $i -le "$CH_LIM_N" ]; do
         if [ "${CH_LIM_RD[$i]}" = "$_RD" ] && [ "${CH_LIM_RH[$i]}" = "$_RH" ] && [ "${CH_LIM_RM[$i]}" = "$_RM" ]; then
-          echo "rule $i already starts ${CH_LIM_RL[$i]}: claude-html --limits remove $i first" >&2; return 1
+          echo "rule $i already has ${CH_LIM_RL[$i]}: claude-html --limits remove $i first" >&2; return 1
         fi
         i=$((i + 1))
       done

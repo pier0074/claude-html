@@ -496,7 +496,7 @@
     });
   }
 
-  var WHO = { u: "You", t: "Claude", k: "thinking" };
+  var WHO = { u: "You", t: "Claude", k: "thinking", r: "agent report" };
 
   // Newest first: what you said last week is likelier to be what you meant
   // than the same words in a session from March. Each session's messages

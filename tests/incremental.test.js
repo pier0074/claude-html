@@ -103,6 +103,9 @@ function costState(start, usd, extra) {
   return line(Object.assign({ type: "cost-state", sessionId: P, startTime: start, modelUsage: mu }, extra || {}));
 }
 
+var REPORT_NOTE = "<task-notification>\n<task-id>a9</task-id>\n<output-file>/tmp/a9.output</output-file>\n" +
+  "<status>completed</status>\n<summary>Agent \"x\" finished</summary>\n<result>REPORTED WORDS\n| a | b |\n|---|---|\n| 1 | 2 |</result>\n" +
+  "<usage><subagent_tokens>9</subagent_tokens></usage>\n</task-notification>";
 var parts = [];
 parts.push(line({ type: "permission-mode", permissionMode: "default", sessionId: P }));
 parts.push(user(0, "<command-name>/clear</command-name><command-args></command-args>"));
@@ -162,6 +165,10 @@ for (var i = 0; i < 140; i++) {
   if (i === 90) parts.push(costState(1791290000000, { "claude-opus-5": 0.9 }, { hasUnknownModelCost: true }));
   if (i === 91) parts.push(costState(1791290000000, { "claude-opus-5": 5 }, { sessionId: "another" }));
   if (i === 100) parts.push(line({ type: "summary", aiTitle: "a later title, past where titles count" }));
+  // Agents' reports, which are not prompts: one that says so, one from
+  // before records said so.
+  if (i === 30) parts.push(user(min, REPORT_NOTE, { origin: { kind: "task-notification", producer: "x", runId: "y" } }));
+  if (i === 31) parts.push(user(min, REPORT_NOTE));
 }
 // The last reply is written in two records, and the second is still being
 // written: a line cut off, as a save can catch it.
@@ -206,6 +213,7 @@ fs.utimesSync(path.join(PROJ, S2 + ".jsonl"), 1790000500, 1790000500);
 
 fs.writeFileSync(path.join(APP, ".claude", ".claude-conversations", Q + ".json"),
   JSON.stringify({ sessionId: Q, project: APP, messages: [{ role: "user", text: "an archived question" },
+    { role: "user", text: REPORT_NOTE },
     { role: "assistant", text: "an archived answer" }] }));
 fs.writeFileSync(X, JSON.stringify([{ uuid: W, name: "A web chat", created_at: "2026-05-01T10:00:00Z",
   updated_at: "2026-05-01T11:00:00Z", chat_messages: [
@@ -279,6 +287,15 @@ check("  with its sub-agent pages", fs.existsSync(path.join(SCRATCH, "sessions",
 check("  and a cache for each transcript", fs.existsSync(path.join(SCRATCH, ".cache", P + ".build")) &&
       fs.existsSync(path.join(SCRATCH, ".cache", S2 + ".build.md5")));
 check("  and no file it wrote holds a secret", holdsSecret(SCRATCH) === 0);
+// 140 questions, the audit, the token, a picture and its words: the two
+// reports among them are not counted.
+check("  an agent's report is not a prompt: 2 reports, not counted", manifest[P].prompts === 144, String(manifest[P].prompts));
+var searchP = fs.readFileSync(path.join(SCRATCH, "search", P + ".js"), "utf8");
+check("  it is found by its words, not by its ids or file",
+      (searchP.match(/,"r","/g) || []).length === 2 && (searchP.match(/REPORTED WORDS/g) || []).length === 2 && searchP.indexOf("/tmp/a9.output") < 0, searchP.slice(0, 200));
+check("  an archived report, written as a prompt before 3.9.0, is a report on its page",
+      manifest[Q].prompts === 1 && fs.readFileSync(path.join(SCRATCH, "sessions", Q + ".html"), "utf8").indexOf("\"role\":\"report\"") > -1,
+      String(manifest[Q].prompts));
 check("  the fork and its source both keep the replies they share",
       !!manifest[P].shared && !!manifest[S2].shared &&
       Object.keys(manifest[P].shared).join() === Object.keys(manifest[S2].shared).join());

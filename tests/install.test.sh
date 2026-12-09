@@ -59,7 +59,7 @@ cli() { clean_env "$@" "$H/.local/bin/claude-html" "$ID" >/dev/null 2>&1; }
 
 # ── first install ──
 install --root "$ROOT" --out "$PAGES"
-check "the first install adds the guard's two hooks" "$(grep -c 'guard.sh' "$H/.claude/settings.json")" 2
+check "the first install adds the guard's three hooks" "$(grep -c 'guard.sh' "$H/.claude/settings.json")" 3
 
 # ── --no-guard: the guard's hooks out, and off in the conf ──
 install --no-guard
@@ -74,7 +74,7 @@ check "a later bare install leaves them out, the guard off" \
 check "  and keeps --out and --root" "$(conf_get CLAUDE_HTML_ROOT) | $(conf_get CLAUDE_HTML_OUT)" "$ROOT | $PAGES"
 clean_env bash "$C/claude-html" --guard on >/dev/null 2>&1
 install
-check "  each with the hour and a minute any wait fits in" "$(grep -A2 'guard.sh' "$H/.claude/settings.json" | grep -c '"timeout": 3660')" 2
+check "  each with the hour and a minute any wait fits in" "$(grep -A2 'guard.sh' "$H/.claude/settings.json" | grep -c '"timeout": 3660')" 3
 # An install from when the window waited ten minutes: its two at 660.
 node -e 'var fs=require("fs"),p=process.argv[1],s=JSON.parse(fs.readFileSync(p,"utf8"));
   ["UserPromptSubmit","PreToolUse"].forEach(function(e){s.hooks[e].forEach(function(g){g.hooks.forEach(function(h){
@@ -82,9 +82,9 @@ node -e 'var fs=require("fs"),p=process.argv[1],s=JSON.parse(fs.readFileSync(p,"
   fs.writeFileSync(p,JSON.stringify(s,null,2))' "$H/.claude/settings.json"
 install
 check "an older install's 660 is set to 3660 by the next install, in place, not doubled" \
-  "$(grep -c 'guard.sh' "$H/.claude/settings.json") $(grep -A2 'guard.sh' "$H/.claude/settings.json" | grep -c '"timeout": 3660') $(grep -c '"timeout": 660' "$H/.claude/settings.json")" "2 2 0"
-check "  and it says so" "$(grep -c 'hooks:    UserPromptSubmit timeout 3660, PreToolUse/Bash timeout 3660' "$T/install.out")" 1
-check "turned on again, the next install puts the hooks back, once" "$(grep -c 'guard.sh' "$H/.claude/settings.json")" 2
+  "$(grep -c 'guard.sh' "$H/.claude/settings.json") $(grep -A2 'guard.sh' "$H/.claude/settings.json" | grep -c '"timeout": 3660') $(grep -c '"timeout": 660' "$H/.claude/settings.json")" "3 3 0"
+check "  and it says so" "$(grep -c 'hooks:    UserPromptSubmit timeout 3660, PreToolUse/Bash timeout 3660, PreToolUse/Agent|Task timeout 3660' "$T/install.out")" 1
+check "turned on again, the next install puts the hooks back, once" "$(grep -c 'guard.sh' "$H/.claude/settings.json")" 3
 check "installs from a path with a space" "$?" 0
 check "  writes the projects given" "$(conf_get CLAUDE_HTML_ROOT)" "$ROOT"
 check "  and the pages given" "$(conf_get CLAUDE_HTML_OUT)" "$PAGES"
@@ -154,7 +154,7 @@ node -e 'var fs=require("fs"),p=process.argv[1],s=JSON.parse(fs.readFileSync(p,"
   s.hooks.SessionEnd[0].hooks[0].command=process.argv[2];
   fs.writeFileSync(p,JSON.stringify(s,null,2))' "$H/.claude/settings.json" "$LEGACY"
 check "remove takes quoted and unquoted alike" \
-  "$(CLAUDE_HTML_FORCE_NODE=1 run_js "$C/actions/settings-hooks.js" "$H/.claude/settings.json" "$C" remove)" "removed 6; status line removed"
+  "$(CLAUDE_HTML_FORCE_NODE=1 run_js "$C/actions/settings-hooks.js" "$H/.claude/settings.json" "$C" remove)" "removed 7; status line removed"
 install
 
 # ── which hooks are ours: the whole command, never a script's name ──
@@ -188,7 +188,7 @@ check "install adds its guard though the user has a prompt-guard.sh and a guard.
   "$(grep -cF "$C/guard.sh' prompt" "$S2") $(grep -cF "$C/guard.sh' bash" "$S2")" "1 1"
 check "  the user's three hooks are left exactly as they were" "$(theirs3)" "1 1 1"
 check "  another clone's hooks, and a gone one's, are replaced as a set by this clone's" \
-  "$(grep -cF "$OLD/" "$S2") $(grep -cF "$GONE/" "$S2") $(grep -cF "$C/" "$S2")" "0 0 7"
+  "$(grep -cF "$OLD/" "$S2") $(grep -cF "$GONE/" "$S2") $(grep -cF "$C/" "$S2")" "0 0 8"
 check "  and the installer says so" "$(printf '%s' "$R" | grep -c 'replaced 5 hook(s) of')" 1
 check "  counting the user's as theirs" "$(printf '%s' "$R" | sed -n 's/.*"theirs":\([0-9]*\).*/\1/p')" 3
 node -e 'var fs=require("fs"),p=process.argv[1],s=JSON.parse(fs.readFileSync(p,"utf8"));
@@ -197,12 +197,12 @@ node -e 'var fs=require("fs"),p=process.argv[1],s=JSON.parse(fs.readFileSync(p,"
   fs.writeFileSync(p,JSON.stringify(s,null,2))' "$S2"
 sh_js add >/dev/null
 check "  under this engine too, a 660 of this clone's becomes 3660 in place" \
-  "$(grep -cF "$C/guard.sh" "$S2") $(grep -A2 -F "$C/guard.sh" "$S2" | grep -c '"timeout": 3660') $(grep -c '"timeout": 660' "$S2") $(theirs3)" "2 2 0 1 1 1"
+  "$(grep -cF "$C/guard.sh" "$S2") $(grep -A2 -F "$C/guard.sh" "$S2" | grep -c '"timeout": 3660') $(grep -c '"timeout": 660' "$S2") $(theirs3)" "3 3 0 1 1 1"
 sh_js add no-guard >/dev/null
 check "--no-guard takes out this clone's guard only" \
   "$(grep -cF "$C/guard.sh" "$S2") $(theirs3)" "0 1 1 1"
 sh_js add >/dev/null
-check "remove takes out this clone's hooks only" "$(sh_js remove) $(grep -cF "$C/" "$S2") $(theirs3)" "removed 6; status line removed 0 1 1 1"
+check "remove takes out this clone's hooks only" "$(sh_js remove) $(grep -cF "$C/" "$S2") $(theirs3)" "removed 7; status line removed 0 1 1 1"
 mk_settings
 sh_js remove >/dev/null
 check "  and never another clone's" "$(grep -cF "$OLD/" "$S2") $(theirs3)" "4 1 1 1"
@@ -245,7 +245,7 @@ mk_settings
 mkdir -p "$T/dots2"; mv "$S2" "$T/dots2/settings.json"; ln -s "$T/dots2/settings.json" "$S2"
 sh_js add >/dev/null
 check "a symlinked settings.json stays a symlink, its file takes the hooks" \
-  "$([ -L "$S2" ] && echo link) $(grep -cF "$C/" "$T/dots2/settings.json")" "link 7"
+  "$([ -L "$S2" ] && echo link) $(grep -cF "$C/" "$T/dots2/settings.json")" "link 8"
 
 # ── one rule for where things go: environment, then conf, then default ──
 rm -rf "$PAGES"

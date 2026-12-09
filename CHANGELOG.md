@@ -5,6 +5,55 @@ fixes, a minor adds without breaking, a major needs something from you
 (usually `./install.sh` again). To update: `claude-html --update`; before
 3.1.0, `git checkout main && git pull && ./install.sh`.
 
+## 3.9.0 — 2026-12-09
+
+- **Stop rules now mean something different.** Each rule is a ceiling
+  until its time, counted from the weekly reset, no longer a stop from
+  its time until the reset. `CLAUDE_HTML_LIMIT_RULES="wed 20:00 65% · thu
+  20:00 75% · fri 20:00 90%"` now means at most 65 % until Wednesday
+  20:00, then 75 % until Thursday 20:00, then 90 % until Friday 20:00,
+  then no rule until the reset; before, nothing applied until Wednesday
+  20:00 and the whole week could be spent early. The syntax is the same,
+  so your conf keeps working with the new meaning: read your rules again
+  (`claude-html --limits` lists them as "until …, stop at … %"). Exactly
+  at a rule's time the next one applies; a rule on the reset's weekday
+  before its hour falls at the week's end; two at one time, the lower
+  applies. The status line shows the ceiling in force ("stop at 65 %
+  until Wed 20:00", `stop65%`), none after the last rule; the stop
+  window, the words, the announcements, the Settings and Token usage
+  pages and the command say "until".
+- **Soft stop for a session run by its agents.** A sub-agent's report is
+  never stopped (it would be lost), so such a session used to run past
+  every stop rule. Now, once a stop applies (a rule's ceiling reached, or
+  the API budget spent; not after "Allow until the reset" or "Stop"), each
+  report still goes through but carries a note telling Claude to wind
+  down: running agents may finish and report, no new agent and no new
+  work, sum up for you and stop. Launching a new agent (`Agent`, `Task`)
+  is refused by a new `PreToolUse` hook, `guard.sh agent`, which
+  `./install.sh` (and so an update) adds and `--uninstall` and
+  `--no-guard` take out; every other tool stays allowed. A prompt you
+  allow once lets what it starts run too, until your next prompt. With
+  no rule and no budget, the hooks start no command.
+- **Agent reports are not "You".** A report (Claude Code writes it as a
+  user record with `origin.kind` "task-notification", or, in older
+  transcripts, a text made only of `<task-notification>` blocks) is shown
+  as an **Agent report**: its summary and status, the agent's result
+  rendered as Claude's replies are, ids, output file and usage folded.
+  It is not numbered, not counted as a prompt (session header, index,
+  arrows), and is still found by find and by the index's search. Archives
+  written before are read the same way. Every page is rebuilt once.
+- **Tables everywhere.** Pipe tables are drawn in Claude's replies, agent
+  reports, your prompts and sub-agents' prompts (in prompts only the
+  tables; the rest stays as typed). They look better in light and dark: a
+  header set apart, banded rows, more room, columns of figures aligned
+  right on their own, code in cells styled, a wide table scrolling inside
+  its rounded box, never widening the page, phone width included. A
+  table in a session's first prompt is no longer part of its title.
+- **Open finds a running server on a busy Mac.** A process that ended
+  while it looked made `lsof` exit with an error, and on a Mac without
+  node its whole answer was dropped, so the project's folder opened
+  instead of its server.
+
 ## 3.8.9 — 2026-12-01
 
 - `claude-html --uninstall` uninstalls, from any folder: it runs

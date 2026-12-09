@@ -11,7 +11,7 @@
 //   SL.model(id, displayName)    {normal, condensed}: Opus 5.5 / Op5.5
 //
 // data: {mode: "plan"|"budget"|"none", five: {tenths, label}, week: {tenths,
-// label}, stop: {pct, from, hit}, session: "$1.12", today: "$8.40",
+// label}, stop: {pct, until, hit}, session: "$1.12", today: "$8.40",
 // ctx: tenths, model: {id, name}, project: {name, branch}, budget: {known,
 // period, spent, spentMicro, amount, tenths, label, unit}, updated: "3.7.1"}.
 function claudeHtmlStatusline() {
@@ -120,7 +120,7 @@ function claudeHtmlStatusline() {
         else if (i === "week" && d.week) add(win(s, "week", "wk", d.week.tenths, d.week.label));
         else if (i === "stop" && d.week && d.stop) {
           var c = s.color === "level" && d.stop.hit ? "a" : "";
-          add({ n: [P("stop at " + d.stop.pct + " % from " + d.stop.from, c)], k: [P("stop" + d.stop.pct + "%", c)] });
+          add({ n: [P("stop at " + d.stop.pct + " % until " + d.stop.until, c)], k: [P("stop" + d.stop.pct + "%", c)] });
         } else if (["five", "week", "stop", "budget"].indexOf(i) < 0) add(other(s, d, i));
       });
     } else if (d.mode === "budget") {

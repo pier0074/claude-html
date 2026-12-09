@@ -470,7 +470,7 @@ for ENG in $([ "$HAVE_OSASCRIPT" = true ] && echo osascript) node; do
     "$(data "$P" 'd.redact.safeList.map(function(e){return e.id+" "+e.kind+" "+e.date}).join("|")')" "$ID1 github 2026-11-19|$ID2 jwt 2026-11-20"
   check "$ENG:   the hooks as settings.json has them (none here), and cleanupPeriodDays" \
     "$(data "$P" 'JSON.stringify(d.hooks)')" \
-    '{"Stop":false,"SessionEnd":false,"PreCompact":false,"guardPrompt":false,"guardBash":false,"statusLine":"none","cleanupPeriodDays":null}'
+    '{"Stop":false,"SessionEnd":false,"PreCompact":false,"guardPrompt":false,"guardBash":false,"guardAgent":false,"statusLine":"none","cleanupPeriodDays":null}'
   cp -R "$T/out" "$T/out-$ENG"
 done
 check "the same page under both engines but for which built it" \

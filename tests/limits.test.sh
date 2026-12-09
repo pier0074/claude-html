@@ -26,7 +26,7 @@ plain() { sed "s/$ESC\\[[0-9;]*m//g"; }
 # An epoch from a UTC time, or a local one in this file's zone.
 ep() { node -e 'console.log(Math.round(new Date(process.argv[1]).getTime() / 1000))' "$1"; }
 conf() { { printf 'CLAUDE_HTML_ROOT="%s"\nCLAUDE_HTML_OUT="%s"\n' "$T/root" "$T/out"; for l in "$@"; do printf '%s\n' "$l"; done; } > "$CONFF"; }
-RULES='CLAUDE_HTML_LIMIT_RULES="fri 20:00 80% · sat 00:00 90%"'
+RULES='CLAUDE_HTML_LIMIT_RULES="sun 20:00 80% · mon 00:00 90%"'
 
 # Stand-ins for node and osascript that only say they were started: the
 # status line, the rules and the fast paths must never start either.
@@ -39,6 +39,8 @@ NOW=$(ep 2026-11-21T13:29:00Z)        # Sat 14:29
 FIVE=$(ep 2026-11-21T15:30:00Z)       # 16:30
 FRI=$(ep 2026-11-20T19:00:00Z)        # the rule's start, Fri 20:00
 SAT0=$(ep 2026-11-20T23:00:00Z)       # Sat 00:00
+SUN=$(ep 2026-11-22T19:00:00Z)        # the first rule's time, Sun 20:00
+MON0=$(ep 2026-11-22T23:00:00Z)       # the second's, Mon 00:00
 payload() {   # file five week [extra json] — real-shaped, as the docs give it
   cat > "$1" <<EOF
 {
@@ -68,7 +70,7 @@ conf "$RULES"
 payload "$T/p1" 62.4 81.3
 L="$(sl "$T/p1")"
 check "subscription: the plan's two windows, their resets and the rule" "$(printf '%s' "$L" | plain)" \
-  "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % from Fri 20:00"
+  "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % until Sun 20:00"
 check "  green below 80, amber from 80" \
   "$(printf '%s' "$L" | grep -c "${ESC}\[32m██████░░░░ 62 %") $(printf '%s' "$L" | grep -c "${ESC}\[38;5;214m████████░░ 81 %")" "1 1"
 check "  the rule in force and reached, amber too" "$(printf '%s' "$L" | grep -c "${ESC}\[38;5;214mstop at 80 %")" 1
@@ -146,16 +148,16 @@ echo "status line options"
 conf "$RULES"; rm -f "$STATE" "$H/.claude/.claude-html.today"
 ALL='CLAUDE_HTML_STATUSLINE_ITEMS=five week session today ctx model project stop'
 check "the defaults: the line of before, exactly" "$(sl "$T/p1" | plain)" \
-  "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % from Fri 20:00"
+  "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % until Sun 20:00"
 check "  a wide terminal changes nothing" "$(sl "$T/p1" COLUMNS=200 | plain)" \
-  "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % from Fri 20:00"
-check "  a terminal of 101 columns holds its 97, with the 4 Claude Code keeps" "$(sl "$T/p1" COLUMNS=101 | plain)" \
-  "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % from Fri 20:00"
-check "  one of 100 does not: the last item condensed" "$(sl "$T/p1" COLUMNS=100 | plain)" \
+  "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % until Sun 20:00"
+check "  a terminal of 102 columns holds its 98, with the 4 Claude Code keeps" "$(sl "$T/p1" COLUMNS=102 | plain)" \
+  "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % until Sun 20:00"
+check "  one of 101 does not: the last item condensed" "$(sl "$T/p1" COLUMNS=101 | plain)" \
   "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop80%"
 rm -f "$H/.claude/.claude-html.today"
 check "every item, normal" "$(sl "$T/p1" "$ALL" CLAUDE_HTML_STATUSLINE_FORM=normal | plain)" \
-  "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · this session \$1.12 · today \$1.12 · ctx 8 % · Opus 5.5 · app · stop at 80 % from Fri 20:00"
+  "plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · this session \$1.12 · today \$1.12 · ctx 8 % · Opus 5.5 · app · stop at 80 % until Sun 20:00"
 check "  condensed: each item's short form, the first word gone" "$(sl "$T/p1" "$ALL" CLAUDE_HTML_STATUSLINE_FORM=condensed | plain)" \
   "5h:62% ↻16:30 · wk:81% ↻Tu08 · ses\$1.12 · today\$1.12 · ctx8% · Op5.5 · ap · stop80%"
 L="$(sl "$T/p1" "$ALL" | plain)"
@@ -171,15 +173,15 @@ check "  the width setting, 70: the week condensed too, the first word kept" "$(
   "plan · 5 h ██████░░░░ 62 % ↻16:30 · wk:81% ↻Tu08 · stop80%"
 check "  a width that is no number: the default" "$(sl "$T/p1" CLAUDE_HTML_STATUSLINE_WIDTH=wide | plain)" "$(sl "$T/p1" | plain)"
 check "items in another order, the 5-hour window last" "$(sl "$T/p1" CLAUDE_HTML_STATUSLINE_ITEMS="week, stop five" | plain)" \
-  "plan · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % from Fri 20:00 · 5 h ██████░░░░ 62 % ↻16:30"
+  "plan · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % until Sun 20:00 · 5 h ██████░░░░ 62 % ↻16:30"
 check "  none: the first word alone" "$(sl "$T/p1" CLAUDE_HTML_STATUSLINE_ITEMS=none | plain)" "plan"
 check "  a word that is no item is passed over" "$(sl "$T/p1" CLAUDE_HTML_STATUSLINE_ITEMS="week bogus" | plain)" "plan · week ████████░░ 81 % ↻Tue 08:00"
 check "bar of 5 blocks, of 20" "$(sl "$T/p3" CLAUDE_HTML_STATUSLINE_BAR=5 | plain | grep -o '5 h [^ ]* ') | $(sl "$T/p3" CLAUDE_HTML_STATUSLINE_BAR=20 | plain | grep -o '5 h [^ ]* ')" \
   "5 h ██░░░  | 5 h █████████░░░░░░░░░░░ "
 check "  a bar only from 70 %: none under it" "$(sl "$T/p3" CLAUDE_HTML_STATUSLINE_BAR_FROM=70 | plain)" \
-  "plan · 5 h 46 % ↻16:30 · week 30 % ↻Tue 08:00 · stop at 80 % from Fri 20:00"
+  "plan · 5 h 46 % ↻16:30 · week 30 % ↻Tue 08:00 · stop at 80 % until Sun 20:00"
 check "    the 81 % one with its bar, the 62 % one without" "$(sl "$T/p1" CLAUDE_HTML_STATUSLINE_BAR_FROM=70 | plain)" \
-  "plan · 5 h 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % from Fri 20:00"
+  "plan · 5 h 62 % ↻16:30 · week ████████░░ 81 % ↻Tue 08:00 · stop at 80 % until Sun 20:00"
 check "colours auto: no colour on a figure, the terminal's own; the rest stays dim" \
   "$(sl "$T/p1" CLAUDE_HTML_STATUSLINE_COLOR=auto | grep -c -e "${ESC}\[3[0-9]m" -e "${ESC}\[9[0-9]m" -e "${ESC}\[38;5;214m") $(sl "$T/p1" CLAUDE_HTML_STATUSLINE_COLOR=auto | grep -c "${ESC}\[2m")" "0 1"
 check "  level, and on from an earlier 3.7.0: the line of before" \
@@ -252,7 +254,7 @@ while IFS='|' read -r name envs; do
     process.argv[2].replace(/"/g,"").split(" CLAUDE_HTML_STATUSLINE_").slice(1).forEach(function(kv){ var i=kv.indexOf("="); e[kv.slice(0,i).toLowerCase()]=kv.slice(i+1).replace(/^"|"$/g,""); });
     var m=/(^| )COLUMNS=(\d+)/.exec(process.argv[2]);
     var st=SL.settings({items:e.items,form:e.form,width:e.width,bar:e.bar,from:e.bar_from,color:e.color,columns:m?m[2]:""});
-    var d={mode:"plan",five:{tenths:624,label:"16:30"},week:{tenths:813,label:"Tue 08:00"},stop:{pct:80,from:"Fri 20:00",hit:true},
+    var d={mode:"plan",five:{tenths:624,label:"16:30"},week:{tenths:813,label:"Tue 08:00"},stop:{pct:80,until:"Sun 20:00",hit:true},
       session:"$1.12",today:"$1.12",ctx:80,model:{id:"claude-opus-5-5",name:"Opus"},project:{name:"app",branch:""}};
     var h=SL.render(st,d).html, M={g:"32",a:"38;5;214",r:"31",green:"32",cyan:"36",blue:"34",magenta:"35",yellow:"33",red:"31",grey:"90"}, out=[], m, re=/<span class="sl-(\w+)">([^<]*)<\/span>/g;
     while ((m=re.exec(h))) if (m[1]!=="d") out.push(M[m[1]]+":"+m[2]);
@@ -344,21 +346,33 @@ conf "$RULES"
 printf 'asof=%s\nweek_pct=85\nweek_reset=%s\nfive_pct=10\nfive_reset=%s\n' "$NOW" "$R" "$FIVE" > "$STATE"
 inforce() { lim "$1" 'ch_lim_week; ch_lim_rule_starts; ch_lim_fresh || { echo stale; exit; }; ch_lim_hit && echo "stop ${CH_LIM_RT[$CH_LIM_HIT]}" || echo go'; }
 check "resets_at known: the week ends exactly there" "$(lim "$NOW" 'ch_lim_week; echo $CH_WSRC $CH_WS $CH_WR')" "rate_limits $((R - 604800)) $R"
-sed -i.b "s/^asof=.*/asof=$((FRI - 60))/" "$STATE"
-check "  a second before Friday 20:00: nothing stops" "$(inforce $((FRI - 1)))" go
-sed -i.b "s/^asof=.*/asof=$FRI/" "$STATE"
-check "  at Friday 20:00: the rule stops the week at 85 %" "$(inforce "$FRI")" "stop fri 20:00 80%"
-sed -i.b "s/^asof=.*/asof=$((R - 60))/" "$STATE"
-check "  a second before the reset: still" "$(inforce $((R - 1)))" "stop fri 20:00 80%"
+at() { sed -i.b "s/^asof=.*/asof=$1/; s/^week_pct=.*/week_pct=$2/" "$STATE"; inforce "$1"; }
+# Each rule a ceiling until its time, from the reset: 80 % until Sunday
+# 20:00, then 90 % until Monday 00:00, then none until the reset.
+check "  from the reset: the first rule's ceiling" "$(at $((R - 604800)) 85)" "stop sun 20:00 80%"
+check "  a second before Sunday 20:00: still" "$(at $((SUN - 1)) 85)" "stop sun 20:00 80%"
+check "  79.9 % is not 80 %" "$(at $((SUN - 1)) 79.9)" go
+check "  at Sunday 20:00 exactly: the next ceiling, 90 %" "$(at "$SUN" 85) | $(at "$SUN" 90)" "go | stop mon 00:00 90%"
+check "  a second before Monday 00:00: 90 % still" "$(at $((MON0 - 1)) 90)" "stop mon 00:00 90%"
+check "  from Monday 00:00 to the reset: no rule, 99 % goes" "$(at "$MON0" 99) | $(at $((R - 1)) 99)" "go | go"
 check "  at the reset: last week's figures stop nothing" "$(inforce "$R")" stale
-sed -i.b "s/^asof=.*/asof=$((SAT0 + 3600))/" "$STATE"
-check "  of two rules in force, the lower" "$(inforce $((SAT0 + 3600)))" "stop fri 20:00 80%"
-sed -i.b "s/^week_pct=.*/week_pct=79.9/" "$STATE"
-check "  79.9 % is not 80 %" "$(inforce $((SAT0 + 3600)))" go
-sed -i.b "s/^asof=.*/asof=$((SAT0 - 6 * 3600 - 1))/; s/^week_pct=.*/week_pct=99/" "$STATE"
-check "figures more than six hours old: nothing stops" "$(inforce "$SAT0")" stale
+conf 'CLAUDE_HTML_LIMIT_RULES="mon 00:00 90% · sun 20:00 80%"'
+check "rules in turn by their time, not as written" "$(at $((SUN - 1)) 85) | $(at "$SUN" 85)" "stop sun 20:00 80% | go"
+conf 'CLAUDE_HTML_LIMIT_RULES="sun 20:00 80% · sunday 20:00 70%"'
+check "two at the same time: the lower" "$(at $((SUN - 1)) 75)" "stop sun 20:00 70%"
+# The week resets Tuesday 08:00: a Tuesday 07:00 rule falls at its end, and
+# one at 08:00, the reset itself, covers it all.
+conf 'CLAUDE_HTML_LIMIT_RULES="sun 20:00 80% · tue 07:00 70%"'
+check "a rule on the reset's weekday, before its hour: the week's end" \
+  "$(lim "$NOW" 'ch_lim_week; ch_lim_rule_starts; echo $(( CH_LIM_RS[2] == CH_WR - 3600 )) $(( CH_LIM_RF[2] == CH_LIM_RS[1] ))') $(at "$MON0" 75)" "1 1 stop tue 07:00 70%"
+conf 'CLAUDE_HTML_LIMIT_RULES="tue 08:00 60%"'
+check "  at the reset's own moment: the whole week" "$(at $((R - 604800)) 60) | $(at $((R - 1)) 60) | $(at $((R - 1)) 59)" \
+  "stop tue 08:00 60% | stop tue 08:00 60% | go"
+conf "$RULES"
+sed -i.b "s/^asof=.*/asof=$((SUN - 6 * 3600 - 1))/; s/^week_pct=.*/week_pct=99/" "$STATE"
+check "figures more than six hours old: nothing stops" "$(inforce "$SUN")" stale
 rm -f "$STATE"
-check "no figures at all: nothing stops" "$(inforce "$SAT0")" stale
+check "no figures at all: nothing stops" "$(inforce "$SUN")" stale
 check "and none of it started node or osascript" "$(started)" 0
 
 # ── the stop, in the guard's prompt hook ──────────────────────────────
@@ -378,9 +392,9 @@ shape() { node -e 'var o; try { o=JSON.parse(require("fs").readFileSync(0,"utf8"
 check "the stop leaves the prompt out of the message (hookSpecificOutput)" "$(words "fix the bug" | shape)" "block UserPromptSubmit true false"
 check "  and so does its answer" "$(words cancel | shape)" "block UserPromptSubmit true false"
 check "in force and reached: the prompt is stopped, in words" "$(words "fix the bug" | reason)" \
-  "block: ⚠ claude-html: your prompt has been interrupted — weekly limit rule reached (81 % of the week, resets Tue 08:00; rule: from Fri 20:00, stop at 80 %)."
+  "block: ⚠ claude-html: your prompt has been interrupted — weekly limit rule reached (81 % of the week, resets Tue 08:00; rule: until Sun 20:00, stop at 80 %)."
 check "  with the four answers" "$(words "fix the bug" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).reason.split("\n").slice(3).join("|"))')" \
-  "  cancel  do not send|  allow   send this prompt only|  until   no more asking until the reset (Tue 08:00)|  stop    turn this rule off (claude-html --limits add \"fri 20:00 80%\" brings it back)"
+  "  cancel  do not send|  allow   send this prompt only|  until   no more asking until the reset (Tue 08:00)|  stop    turn this rule off (claude-html --limits add \"sun 20:00 80%\" brings it back)"
 check "cancel: dropped" "$(words cancel | reason)" "block: Dropped. Nothing was sent."
 check "  and the next prompt asks again" "$(words "fix the bug" | grep -c 'your prompt has been interrupted')" 1
 check "allow (any case, spaces): one prompt goes" "$(words "  Allow " | reason)" "block: Allowed once. Press ↑ and Enter to send it again."
@@ -389,19 +403,19 @@ check "  and only that one" "$(words "fix the bug" | grep -c 'your prompt has be
 check "until: no more asking" "$(words until | reason)" "block: No more asking until the reset. Press ↑ and Enter to send it again."
 check "  until the reset exactly" "$(grep -c "^allow=$R$" "$MARKS")" 1
 check "  a second before it, prompts go" "$(words "go on" CLAUDE_HTML_TEST_NOW=$((R - 1)) | reason)" "(passed)"
-N2=$((FRI + 7 * 86400 + 3600))
+N2=$((NOW + 7 * 86400))
 printf 'asof=%s\nweek_pct=90\nweek_reset=%s\nplan_seen=%s\n' "$N2" $((R + 604800)) "$N2" > "$STATE"
 check "  past the reset, next week's rule stops again" "$(words "go on" CLAUDE_HTML_TEST_NOW="$N2" | grep -c 'your prompt has been interrupted')" 1
 rm -f "$H/.claude/.claude-html-guard/limits-sess-1"
 rm -f "$MARKS"; fig "$NOW" 81
 words "fix the bug" >/dev/null
 check "stop: the rule is off" "$(words stop | reason)" \
-  "block: The rule \"fri 20:00 80%\" is off. Press ↑ and Enter to send it again; claude-html --limits add \"fri 20:00 80%\" brings it back."
-check "  that rule only, its conf line rewritten" "$(grep -c '^CLAUDE_HTML_LIMIT_RULES="sat 00:00 90%"$' "$CONFF") $(grep -c '^CLAUDE_HTML_ROOT=' "$CONFF")" "1 1"
-check "  and at 81 % the other one (90 %) lets it go" "$(words "fix the bug" | reason)" "(passed)"
+  "block: The rule \"sun 20:00 80%\" is off. Press ↑ and Enter to send it again; claude-html --limits add \"sun 20:00 80%\" brings it back."
+check "  that rule only, its conf line rewritten" "$(grep -c '^CLAUDE_HTML_LIMIT_RULES="mon 00:00 90%"$' "$CONFF") $(grep -c '^CLAUDE_HTML_ROOT=' "$CONFF")" "1 1"
+check "  and the other one, not in force on Saturday, lets it go" "$(words "fix the bug" | reason)" "(passed)"
 conf "$RULES"
 fig "$NOW" 50
-check "a word with nothing pending is a prompt like any other" "$(words stop | reason) $(grep -c 'fri 20:00 80%' "$CONFF")" "(passed) 1"
+check "a word with nothing pending is a prompt like any other" "$(words stop | reason) $(grep -c 'sun 20:00 80%' "$CONFF")" "(passed) 1"
 fig $((NOW - 6 * 3600 - 1)) 99
 check "figures more than six hours old: the prompt goes" "$(words "fix the bug" | reason)" "(passed)"
 rm -f "$STATE"
@@ -413,7 +427,59 @@ check "the stop never started node or osascript" "$(started)" 0
 printf '#!/bin/sh\necho "date $*" >> "%s/started"\nexec /bin/date "$@"\n' "$T" > "$T/stub/date"; chmod +x "$T/stub/date"
 conf
 check "no rule, no budget: a prompt costs no command at all" "$(words "hello there" | reason) $(started)" "(passed) 0"
+
+# ── the soft stop: a session run by its agents' reports ─────────────
+# A report is never stopped; when a stop applies it carries a note for
+# Claude, and a new agent is refused. Nothing set: no command either.
+REPORT='<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent \"x\" finished</summary>\n<result>done</result>\n</task-notification>'
+report() {   # [env…]
+  printf '{"session_id":"sess-1","prompt":"%s","hook_event_name":"UserPromptSubmit","cwd":"/work/app"}' "$REPORT" |
+    env -i CLAUDE_HTML_NO_SCREEN= PATH="$T/stub:$PATH" HOME="$H" TZ="$TZ" CLAUDE_HTML_CONF="$CONFF" CLAUDE_HTML_TEST_NOW="$NOW" \
+      CLAUDE_HTML_REDACT_FILE="$T/none" CLAUDE_HTML_GUARD_DIALOG=off "$@" /bin/bash "$HERE/guard.sh" prompt
+}
+agent() {   # tool [env…]
+  local tool="$1"; shift
+  printf '{"session_id":"sess-1","hook_event_name":"PreToolUse","tool_name":"%s","tool_input":{"description":"more","prompt":"go"},"cwd":"/work/app"}' "$tool" |
+    env -i CLAUDE_HTML_NO_SCREEN= PATH="$T/stub:$PATH" HOME="$H" TZ="$TZ" CLAUDE_HTML_CONF="$CONFF" CLAUDE_HTML_TEST_NOW="$NOW" \
+      CLAUDE_HTML_GUARD_DIALOG=off "$@" /bin/bash "$HERE/guard.sh" agent
+}
+soft() { node -e 'var s=require("fs").readFileSync(0,"utf8"); if (!s.trim()) { console.log("(nothing)"); process.exit(); }
+  var o=JSON.parse(s), h=o.hookSpecificOutput||{};
+  console.log([o.decision||"-", h.hookEventName, h.permissionDecision||"-", h.additionalContext||h.permissionDecisionReason].join(" | "))'; }
+check "nothing set: a report and an agent go, no command started" "$(report | soft) $(agent Agent | soft) $(started)" "(nothing) (nothing) 0"
 rm -f "$T/stub/date"
+conf "$RULES"; fig "$NOW" 81; rm -f "$MARKS" "$H/.claude/.claude-html-guard/limits-"*
+check "a stop applies: the report goes, with a note to wind down" "$(report | soft)" \
+  "- | UserPromptSubmit | - | claude-html: the owner's weekly stop rule is reached: the plan's week is at 81 %, and until Sun 20:00 the rule stops at 80 % (resets Tue 08:00). Wind down now: agents already running may finish and report, and their reports will reach you; do not start any new agent (launching one is refused) or any new work. Sum up for the owner what is done and what is still open, then stop."
+check "  a new agent is refused, with the reason" "$(agent Agent | soft | cut -d'|' -f1-3) $(agent Agent | soft | grep -c 'so no new agent is started')" \
+  "- | PreToolUse | deny  1"
+check "  Task, its older name, too" "$(agent Task | soft | cut -d'|' -f3)" " deny "
+check "  any other tool is left alone" "$(agent Bash | soft) $(agent Read | soft)" "(nothing) (nothing)"
+check "  nothing pending is left by either" "$(ls "$H/.claude/.claude-html-guard" 2>/dev/null | grep -c '^limits-')" 0
+fig "$NOW" 79
+check "below the ceiling: nothing said, nothing refused" "$(report | soft) $(agent Agent | soft)" "(nothing) (nothing)"
+fig "$NOW" 81
+check "limits off: nothing said, nothing refused" "$(report CLAUDE_HTML_LIMITS=off | soft) $(agent Agent CLAUDE_HTML_LIMITS=off | soft)" "(nothing) (nothing)"
+check "the guard off: the soft stop still, as the stop" "$(agent Agent CLAUDE_HTML_GUARD=off | soft | cut -d'|' -f3)" " deny "
+fig $((NOW - 6 * 3600 - 1)) 99
+check "old figures: nothing" "$(report | soft) $(agent Agent | soft)" "(nothing) (nothing)"
+fig "$NOW" 81
+# Allowed once: what that prompt sets going is allowed, to the next prompt typed.
+words "fix the bug" >/dev/null; words allow >/dev/null
+check "a prompt allowed once: it goes" "$(words "fix the bug" | reason)" "(passed)"
+check "  and its agents and their reports go too" "$(agent Agent | soft) $(report | soft)" "(nothing) (nothing)"
+check "  until the next prompt typed" "$(words "next thing" | grep -c 'your prompt has been interrupted') $(agent Agent | soft | cut -d'|' -f3)" "1  deny "
+words cancel >/dev/null
+check "until the reset: nothing said, nothing refused" "$(words "fix the bug" >/dev/null; words until >/dev/null; report | soft) $(agent Agent | soft)" "(nothing) (nothing)"
+rm -f "$MARKS" "$H/.claude/.claude-html-guard/limits-"*
+check "stop (the rule off): the same" "$(words "fix the bug" >/dev/null; words stop >/dev/null; report | soft) $(agent Agent | soft)" "(nothing) (nothing)"
+# The API budget, spent: the same, in its words.
+conf 'CLAUDE_HTML_BUDGET="50 week"' 'CLAUDE_HTML_WEEK_RESET="tue 07:00 UTC"'; rm -f "$STATE" "$MARKS"
+printf 'start=%s\nend=%s\nmicro=50000000\nids=\n' $((R - 604800)) "$R" > "$SPEND"
+check "the API budget spent: the report's note says so, the agent is refused" \
+  "$(report | soft | grep -c "the owner's API budget is reached: \$50.00 of \$50 this week") $(agent Agent | soft | cut -d'|' -f3)" "1  deny "
+rm -f "$SPEND"; conf "$RULES"; fig "$NOW" 81; rm -f "$MARKS"
+check "the soft stop never started node or osascript" "$(started)" 0
 
 # The window, through a stand-in zenity on a simulated Linux desktop.
 cat > "$T/stub/zenity" <<'EOF'
@@ -436,7 +502,7 @@ dlg() {   # answer prompt [env…]
 conf "$RULES"; fig "$NOW" 81; rm -f "$MARKS"; : > "$T/stub.args"
 check "window, Cancel: dropped" "$(dlg Cancel "fix the bug" | reason)" "block: Dropped. Nothing was sent."
 check "  the guard's window: its title, the week, the rule, Cancel picked, OK" \
-  "$(grep -c "^--text=Your prompt has been interrupted$" "$T/stub.args") $(grep -cx 'Weekly limit rule reached' "$T/stub.args") $(grep -cx 'Used:  81 % of the week  ·  resets Tue 08:00' "$T/stub.args") $(grep -cx 'Rule:  from Fri 20:00, stop at 80 %' "$T/stub.args") $(grep -A1 -x TRUE "$T/stub.args" | tail -1) $(grep -cx -- '--ok-label=OK' "$T/stub.args")" \
+  "$(grep -c "^--text=Your prompt has been interrupted$" "$T/stub.args") $(grep -cx 'Weekly limit rule reached' "$T/stub.args") $(grep -cx 'Used:  81 % of the week  ·  resets Tue 08:00' "$T/stub.args") $(grep -cx 'Rule:  until Sun 20:00, stop at 80 %' "$T/stub.args") $(grep -A1 -x TRUE "$T/stub.args" | tail -1) $(grep -cx -- '--ok-label=OK' "$T/stub.args")" \
   "1 1 1 1 Cancel — do not send 1"
 check "  its four choices" "$(grep -x -e 'Cancel — do not send' -e 'Allow once — send this prompt only' -e 'Allow until the reset — no more asking this week' -e 'Stop — turn this rule off' "$T/stub.args" | tr '\n' '|')" \
   "Cancel — do not send|Allow once — send this prompt only|Allow until the reset — no more asking this week|Stop — turn this rule off|"
@@ -445,7 +511,7 @@ check "  and the next one asks again" "$(dlg Cancel "fix the bug" | reason)" "bl
 check "window, Allow until the reset: goes, and the next one too" "$(dlg "Allow until" "fix the bug" | reason) $(dlg Cancel "again" | reason)" "(passed) (passed)"
 check "  until resets_at exactly" "$(grep -c "^allow=$R$" "$MARKS")" 1
 rm -f "$MARKS"
-check "window, Stop: goes, the rule off" "$(dlg Stop "fix the bug" | reason) $(grep -c '^CLAUDE_HTML_LIMIT_RULES="sat 00:00 90%"$' "$CONFF")" "(passed) 1"
+check "window, Stop: goes, the rule off" "$(dlg Stop "fix the bug" | reason) $(grep -c '^CLAUDE_HTML_LIMIT_RULES="mon 00:00 90%"$' "$CONFF")" "(passed) 1"
 conf "$RULES"; rm -f "$H/.claude/.claude-html-guard/limits-sess-1"
 check "nobody answers in time: stopped, the words still answer" \
   "$(dlg sleep "fix the bug" CLAUDE_HTML_GUARD_TEST_LIMIT=2 | reason) | $(words allow | reason)" \
@@ -456,8 +522,8 @@ check "over ssh: in words" "$(dlg Cancel "fix the bug" SSH_CONNECTION="10.0.0.1 
 # The macOS window: the guard's dialog.js, given the rule's rows.
 . "$HERE/lib/platform.sh"
 check "macOS: osascript runs dialog.js with the rows and the last two choices" \
-  "$(CH_DIALOG=osascript CH_HERE="$HERE" CH_DRY=1 ch_choose_limit "Weekly limit rule reached" "Used:" "81 % of the week  ·  resets Tue 08:00" "Rule:" "from Fri 20:00, stop at 80 %" "Allow until the reset — no more asking this week" "Stop — turn this rule off")" \
-  "'osascript' '-l' 'JavaScript' '$HERE/mac/dialog.js' '--limit' '60' 'limits' 'Weekly limit rule reached' 'Used:' '81 % of the week  ·  resets Tue 08:00' 'Rule:' 'from Fri 20:00, stop at 80 %' 'Allow until the reset — no more asking this week' 'Stop — turn this rule off'"
+  "$(CH_DIALOG=osascript CH_HERE="$HERE" CH_DRY=1 ch_choose_limit "Weekly limit rule reached" "Used:" "81 % of the week  ·  resets Tue 08:00" "Rule:" "until Sun 20:00, stop at 80 %" "Allow until the reset — no more asking this week" "Stop — turn this rule off")" \
+  "'osascript' '-l' 'JavaScript' '$HERE/mac/dialog.js' '--limit' '60' 'limits' 'Weekly limit rule reached' 'Used:' '81 % of the week  ·  resets Tue 08:00' 'Rule:' 'until Sun 20:00, stop at 80 %' 'Allow until the reset — no more asking this week' 'Stop — turn this rule off'"
 check "  the rules box: in a private file, its path given, never its text" \
   "$(CH_DIALOG=osascript CH_HERE="$HERE" CH_DRY=1 ch_choose_limit "Weekly limit rule reached" "Used:" "81 %" "Rule:" "r" "c3" "c4" "$(printf 'CLAUDE_HTML_LIMIT_RULES=x\nrules')")" \
   "'osascript' '-l' 'JavaScript' '$HERE/mac/dialog.js' '--box' 'Rule:' '${TMPDIR:-/tmp}/chguard.XXXXXX/box' '--limit' '60' 'limits' 'Weekly limit rule reached' 'Used:' '81 %' 'Rule:' 'r' 'c3' 'c4'"
@@ -470,8 +536,8 @@ check "xmessage: four buttons, Cancel the default" \
 if [ "$HAVE_OSASCRIPT" = true ]; then
   # A picture, and the window closes at once: nothing waits on anyone, and
   # --offscreen: nobody sees it.
-  osascript -l JavaScript "$HERE/mac/dialog.js" --offscreen --limit 8 --snap "$T/stop.png" limits "Weekly limit rule reached" "Used:" "81 % of the week" "Rule:" "from Fri 20:00, stop at 80 %" c3 c4 >/dev/null 2>&1
-  osascript -l JavaScript "$HERE/mac/dialog.js" --offscreen --limit 8 --snap "$T/confirm.png" confirm "Change claude-html limits?" "Asked by the Token usage page." "$(printf 'Stop rules:\tfrom Fri 20:00, stop at 80 %%')" >/dev/null 2>&1
+  osascript -l JavaScript "$HERE/mac/dialog.js" --offscreen --limit 8 --snap "$T/stop.png" limits "Weekly limit rule reached" "Used:" "81 % of the week" "Rule:" "until Sun 20:00, stop at 80 %" c3 c4 >/dev/null 2>&1
+  osascript -l JavaScript "$HERE/mac/dialog.js" --offscreen --limit 8 --snap "$T/confirm.png" confirm "Change claude-html limits?" "Asked by the Token usage page." "$(printf 'Stop rules:\tuntil Sun 20:00, stop at 80 %%')" >/dev/null 2>&1
   check "macOS: both windows draw" "$(head -c 4 "$T/stop.png" | od -c | head -1 | grep -c 'P   N   G') $(head -c 4 "$T/confirm.png" | od -c | head -1 | grep -c 'P   N   G')" "1 1"
 fi
 
@@ -502,11 +568,11 @@ macdlg() {   # answer prompt
 conf "$RULES"; fig "$NOW" 81; rm -f "$MARKS" "$T"/mrec.*; rm -rf "$H/.claude/.claude-html-guard"
 check "Mac stop window, Cancel: dropped" "$(macdlg cancel "fix the bug" | reason)" "block: Dropped. Nothing was sent."
 check "  the arrow on Rule: opens every rule, the one reached marked, as the conf holds them" \
-  "$(cat "$T/mrec.content")" 'CLAUDE_HTML_LIMIT_RULES="fri 20:00 80% · sat 00:00 90%"
+  "$(cat "$T/mrec.content")" 'CLAUDE_HTML_LIMIT_RULES="sun 20:00 80% · mon 00:00 90%"
 in ~/.claude/claude-html.conf
 
-  1  from Fri 20:00, stop at 80 %   ← reached
-  2  from Sat 00:00, stop at 90 %
+  1  until Sun 20:00, stop at 80 %   ← reached
+  2  until Mon 00:00, stop at 90 %
 
 claude-html --limits remove 1   takes this rule out'
 check "  given by its path, in a private file and folder, both gone after" \
@@ -545,25 +611,31 @@ stophook() {   # now [env…]
 }
 msg() { node -e 'var s=require("fs").readFileSync(0,"utf8").trim(); console.log(s ? JSON.parse(s).systemMessage : "(nothing)")'; }
 conf "$RULES"; rm -f "$MARKS"
-fig $((FRI - 2 * 3600)) 77
-check "a rule starting within hours, the week near it: one line" "$(stophook $((FRI - 2 * 3600)) | msg)" \
-  "⚠ claude-html · your stop rule starts Fri 20:00 at 80 % · week now 77 %"
-check "  once" "$(stophook $((FRI - 3600)) | msg)" "(nothing)"
-fig $((FRI + 60)) 81
-check "  and once when it starts" "$(stophook $((FRI + 60)) | msg)" \
-  "⚠ claude-html · your stop rule is in force since Fri 20:00 at 80 % · week now 81 %"
-check "  then nothing" "$(stophook $((FRI + 120)) | msg)" "(nothing)"
-fig $((FRI + 7 * 86400 - 3600)) 78; sed -i.b "s/^week_reset=.*/week_reset=$((R + 604800))/" "$STATE"
-check "  and again the next week" "$(stophook $((FRI + 7 * 86400 - 3600)) | msg)" \
-  "⚠ claude-html · your stop rule starts Fri 20:00 at 80 % · week now 78 %"
-rm -f "$MARKS"; fig $((FRI - 30 * 3600)) 79
-check "a rule a day and more away: nothing yet" "$(stophook $((FRI - 30 * 3600)) | msg)" "(nothing)"
-fig $((FRI - 3600)) 60
-check "the week far below it: nothing" "$(stophook $((FRI - 3600)) | msg)" "(nothing)"
+fig "$NOW" 77
+check "the ceiling in force, the week near it: one line" "$(stophook "$NOW" | msg)" \
+  "⚠ claude-html · your stop rule is in force: stop at 80 % until Sun 20:00 · week now 77 %"
+check "  once" "$(stophook $((NOW + 60)) | msg)" "(nothing)"
+rm -f "$MARKS"; fig "$NOW" 60
+check "the week far below it: nothing" "$(stophook "$NOW" | msg)" "(nothing)"
+# A lower ceiling next: said within hours of it, and when it comes.
+conf 'CLAUDE_HTML_LIMIT_RULES="sun 20:00 90% · mon 00:00 70%"'; rm -f "$MARKS"
+fig $((SUN - 2 * 3600)) 66
+check "a lower ceiling within hours, the week near it: one line" "$(stophook $((SUN - 2 * 3600)) | msg)" \
+  "⚠ claude-html · your stop rule from Sun 20:00: stop at 70 % until Mon 00:00 · week now 66 %"
+check "  once" "$(stophook $((SUN - 3600)) | msg)" "(nothing)"
+fig $((SUN + 60)) 68
+check "  and once when it comes" "$(stophook $((SUN + 60)) | msg)" \
+  "⚠ claude-html · your stop rule is in force: stop at 70 % until Mon 00:00 · week now 68 %"
+check "  then nothing" "$(stophook $((SUN + 120)) | msg)" "(nothing)"
+fig $((SUN + 7 * 86400 - 2 * 3600)) 66; sed -i.b "s/^week_reset=.*/week_reset=$((R + 604800))/" "$STATE"
+check "  and again the next week" "$(stophook $((SUN + 7 * 86400 - 2 * 3600)) | msg)" \
+  "⚠ claude-html · your stop rule from Sun 20:00: stop at 70 % until Mon 00:00 · week now 66 %"
+rm -f "$MARKS"; fig $((SUN - 30 * 3600)) 66
+check "a lower ceiling a day and more away: nothing yet" "$(stophook $((SUN - 30 * 3600)) | msg)" "(nothing)"
 conf; fig "$NOW" 99
 check "no plan-percentage warning, ever, at 99 %" "$(stophook "$NOW" | msg)" "(nothing)"
-conf 'CLAUDE_HTML_LIMIT_RULES="sun 23:00 99%"'; fig "$NOW" 96
-check "  nor with a rule far off" "$(stophook "$NOW" | msg)" "(nothing)"
+conf 'CLAUDE_HTML_LIMIT_RULES="sun 23:00 99%"'; fig "$NOW" 93
+check "  nor with the ceiling far above it" "$(stophook "$NOW" | msg)" "(nothing)"
 conf 'CLAUDE_HTML_BUDGET="50 week"' 'CLAUDE_HTML_WEEK_RESET="tue 07:00 UTC"'; rm -f "$STATE" "$MARKS"
 printf 'start=%s\nend=%s\nmicro=40000000\nids=\n' $((R - 604800)) "$R" > "$SPEND"
 check "API budget at 80 %: one line" "$(stophook "$NOW" | msg)" "⚠ claude-html · API budget at 80 % · \$40.00 of \$50 this week"
@@ -609,33 +681,33 @@ cli() {
     ${e[@]+"${e[@]}"} /bin/bash "$HERE/claude-html" ${a[@]+"${a[@]}"} 2>&1
 }
 conf; rm -f "$STATE" "$MARKS" "$SPEND"
-check "add: the rule, numbered" "$(cli --limits add "fri 20:00 80%" | head -1)" "Added rule 1: from Fri 20:00, stop at 80 %."
-check "  written as the conf holds it" "$(grep '^CLAUDE_HTML_LIMIT_RULES=' "$CONFF")" 'CLAUDE_HTML_LIMIT_RULES="fri 20:00 80%"'
-check "add a second, any case, %, no %" "$(cli --limits add "Saturday 0:00 90" | head -1)" "Added rule 2: from Sat 00:00, stop at 90 %."
-check "  joined by ' · '" "$(grep '^CLAUDE_HTML_LIMIT_RULES=' "$CONFF")" 'CLAUDE_HTML_LIMIT_RULES="fri 20:00 80% · sat 00:00 90%"'
-for bad in "fri 24:00 80%" "fri 20:60 80%" "fri 20:00 0%" "fri 20:00 101%" "frisbee 20:00 80%" "fri 20 80%" "20:00 fri 80%" "fri 20:00 80%; rm -rf ~" ""; do
-  check "add refuses \"$bad\", changing nothing" "$(cli --limits add "$bad" >/dev/null; echo $?) $(grep -c 'sat 00:00 90%"$' "$CONFF")" "2 1"
+check "add: the rule, numbered" "$(cli --limits add "sun 20:00 80%" | head -1)" "Added rule 1: until Sun 20:00, stop at 80 %."
+check "  written as the conf holds it" "$(grep '^CLAUDE_HTML_LIMIT_RULES=' "$CONFF")" 'CLAUDE_HTML_LIMIT_RULES="sun 20:00 80%"'
+check "add a second, any case, %, no %" "$(cli --limits add "Monday 0:00 90" | head -1)" "Added rule 2: until Mon 00:00, stop at 90 %."
+check "  joined by ' · '" "$(grep '^CLAUDE_HTML_LIMIT_RULES=' "$CONFF")" 'CLAUDE_HTML_LIMIT_RULES="sun 20:00 80% · mon 00:00 90%"'
+for bad in "fri 24:00 80%" "fri 20:60 80%" "fri 20:00 0%" "fri 20:00 101%" "frisbee 20:00 80%" "fri 20 80%" "20:00 fri 80%" "sun 20:00 80%; rm -rf ~" ""; do
+  check "add refuses \"$bad\", changing nothing" "$(cli --limits add "$bad" >/dev/null; echo $?) $(grep -c 'mon 00:00 90%"$' "$CONFF")" "2 1"
 done
-check "add the same start twice: refused" "$(cli --limits add "fri 20:00 70%" | tr -d '\n'; echo " ${PIPESTATUS[0]}")" "rule 1 already starts Fri 20:00: claude-html --limits remove 1 first 1"
+check "add the same start twice: refused" "$(cli --limits add "sun 20:00 70%" | tr -d '\n'; echo " ${PIPESTATUS[0]}")" "rule 1 already has Sun 20:00: claude-html --limits remove 1 first 1"
 S="$(cli --limits)"
 check "--limits: the rules, gentle, announced" \
-  "$(printf '%s\n' "$S" | grep -c '^  Stop rules     1  from Fri 20:00, stop at 80 %   in force since Fri 20:00$') $(printf '%s\n' "$S" | grep -c '^                 2  from Sat 00:00, stop at 90 %   in force since Sat 00:00$') $(printf '%s\n' "$S" | grep -c 'gentle: asks on a new prompt')" "1 1 1"
+  "$(printf '%s\n' "$S" | grep -c '^  Stop rules     1  until Sun 20:00, stop at 80 %   in force now$') $(printf '%s\n' "$S" | grep -c '^                 2  until Mon 00:00, stop at 90 %$') $(printf '%s\n' "$S" | grep -c 'gentle: asks on a new prompt')" "1 1 1"
 check "  the calendar's week, said so" "$(printf '%s\n' "$S" | grep -c '^  Week           resets Mon 00:00 (23:00 UTC), calendar weeks: CLAUDE_HTML_WEEK_RESET sets yours')" 1
 check "  no budget, the banner off, no figures yet" \
   "$(printf '%s\n' "$S" | grep -c '^  Budget         none') $(printf '%s\n' "$S" | grep -c '^  Notification   off') $(printf '%s\n' "$S" | grep -c '^  Now            no recent usage values')" "1 1 1"
 fig "$NOW" 81.3
 S="$(cli --limits)"
 check "  with figures: the rule in force, the week, their source and age" \
-  "$(printf '%s\n' "$S" | grep -c 'from Fri 20:00, stop at 80 %   in force since Fri 20:00') $(printf '%s\n' "$S" | grep -c '^                 week   81 %   resets Tue 08:00$') $(printf '%s\n' "$S" | grep -c "from Claude Code's status line (rate_limits), as of Sat 14:29 — just now")" "1 1 1"
+  "$(printf '%s\n' "$S" | grep -c 'until Sun 20:00, stop at 80 %   in force now') $(printf '%s\n' "$S" | grep -c '^                 week   81 %   resets Tue 08:00$') $(printf '%s\n' "$S" | grep -c "from Claude Code's status line (rate_limits), as of Sat 14:29 — just now")" "1 1 1"
 check "  the week's reset, in UTC too" "$(printf '%s\n' "$S" | grep -c "^  Week           resets Tue 08:00 (07:00 UTC), from Claude Code's status line$")" 1
 fig $((NOW - 7 * 3600)) 81.3
 check "  old figures: said so" "$(cli --limits | grep -c 'as of Sat 07:29 — 7 h ago: no recent usage values, so nothing is stopped on them')" 1
-check "remove 1: renumbered" "$(cli --limits remove 1)" "Removed rule 1 (from Fri 20:00, stop at 80 %). Rule 2 is now rule 1."
-check "  the conf" "$(grep '^CLAUDE_HTML_LIMIT_RULES=' "$CONFF")" 'CLAUDE_HTML_LIMIT_RULES="sat 00:00 90%"'
+check "remove 1: renumbered" "$(cli --limits remove 1)" "Removed rule 1 (until Sun 20:00, stop at 80 %). Rule 2 is now rule 1."
+check "  the conf" "$(grep '^CLAUDE_HTML_LIMIT_RULES=' "$CONFF")" 'CLAUDE_HTML_LIMIT_RULES="mon 00:00 90%"'
 check "remove 5: refused" "$(cli --limits remove 5 | tr -d '\n'; echo " ${PIPESTATUS[0]}")" "no rule 5: there are 1 (claude-html --limits lists them) 1"
 check "remove x: usage, exit 2" "$(cli --limits remove x >/dev/null; echo $?)" 2
-check "rules: all at once" "$(cli --limits rules "fri 20:00 80%, sat 00:00 90%")" "Stop rules: from Fri 20:00, stop at 80 %; from Sat 00:00, stop at 90 %."
-check "rules with one bad: refused, nothing changed" "$(cli --limits rules "fri 20:00 80%, sat 25:00 90%" >/dev/null; echo $?) $(grep -c 'fri 20:00 80% · sat 00:00 90%' "$CONFF")" "2 1"
+check "rules: all at once" "$(cli --limits rules "sun 20:00 80%, mon 00:00 90%")" "Stop rules: until Sun 20:00, stop at 80 %; until Mon 00:00, stop at 90 %."
+check "rules with one bad: refused, nothing changed" "$(cli --limits rules "sun 20:00 80%, mon 25:00 90%" >/dev/null; echo $?) $(grep -c 'sun 20:00 80% · mon 00:00 90%' "$CONFF")" "2 1"
 check "rules none" "$(cli --limits rules none) $(grep -c '^CLAUDE_HTML_LIMIT_RULES=""$' "$CONFF")" "No stop rules. 1"
 check "budget week 50" "$(cli --limits budget week 50)" "Budget: \$50 per week, for API use (warnings at 80 % and 95 %)."
 check "budget month 12.5" "$(cli --limits budget month 12.5) $(grep '^CLAUDE_HTML_BUDGET=' "$CONFF")" "Budget: \$12.50 per month, for API use (warnings at 80 % and 95 %). CLAUDE_HTML_BUDGET=\"12.50 month\""
@@ -653,7 +725,7 @@ check "anything else: usage, exit 2" "$(cli --limits frobnicate | head -1; cli -
 check "--limits after another flag: refused" "$(cli --force --limits >/dev/null; echo $?)" 2
 check "the rest of the conf as it was" "$(grep -c "^CLAUDE_HTML_ROOT=\"$T/root\"$" "$CONFF")" 1
 check "--doctor has a limits line" "$(cli --doctor | grep -c '^  limits    status line not installed · 0 rule(s) · no budget · banner on · week 81 %, 5 h 10 % as of Sat 07:29 (7 h ago): no recent usage values$')" 1
-check "an environment value wins over the conf" "$(cli --limits CLAUDE_HTML_LIMIT_RULES="mon 09:00 50%" | grep -c 'from Mon 09:00, stop at 50 %')" 1
+check "an environment value wins over the conf" "$(cli --limits CLAUDE_HTML_LIMIT_RULES="mon 09:00 50%" | grep -c 'until Mon 09:00, stop at 50 %')" 1
 
 # ── the link from the page ───────────────────────────────────────────
 echo "link"
@@ -711,7 +783,7 @@ D="$(cli --limits-apply "v1/fri-2000-80.sun-1200-95/20-day/70-90/on" CLAUDE_HTML
 check "the confirmation: zenity, a question, Cancel the default, Apply" \
   "$(printf '%s' "$D" | grep -c "^'zenity' '--question' '--no-markup' '--default-cancel' '--title=claude-html' '--ok-label=Apply' '--cancel-label=Cancel'")" 1
 check "  listing every value, the new rule marked" \
-  "$(printf '%s\n' "$D" | grep -c '^Stop rules:  from Fri 20:00, stop at 80 %$') $(printf '%s\n' "$D" | grep -c '^      from Sun 12:00, stop at 95 %   (new)$') $(printf '%s\n' "$D" | grep -c '^Budget:  \$20 per day, for API use$') $(printf '%s\n' "$D" | grep -c '^Budget warnings:  at 70 % and 90 %, for API use$') $(printf '%s\n' "$D" | grep -c '^Notification:  on$') $(printf '%s\n' "$D" | grep -c '^File:  ~/.claude/claude-html.conf')" \
+  "$(printf '%s\n' "$D" | grep -c "^Stop rules:  until Fri 20:00, stop at 80 %") $(printf '%s\n' "$D" | grep -c '^      until Sun 12:00, stop at 95 %   (new)$') $(printf '%s\n' "$D" | grep -c '^Budget:  \$20 per day, for API use$') $(printf '%s\n' "$D" | grep -c '^Budget warnings:  at 70 % and 90 %, for API use$') $(printf '%s\n' "$D" | grep -c '^Notification:  on$') $(printf '%s\n' "$D" | grep -c '^File:  ~/.claude/claude-html.conf')" \
   "1 1 1 1 1 1"
 check "  and nothing written while it was only shown" "$(cmp -s "$CONFF" "$T/conf.before" && echo same)" same
 rm -f "$T"/mrec.*
@@ -798,14 +870,16 @@ global.CH = require(process.argv[1] + "/viewer/viewer.js"); var P = require(proc
 var L = JSON.parse(process.argv[2]), s = process.argv[3] ? JSON.parse(process.argv[3]) : null;
 console.log(P.line(L, s).replace(/<[^>]*>/g, "").replace(/\s+/g, " "));
 console.log((P.line(L, s).match(/class="(ok|warn|bad)"/g) || []).join(" "));' "$HERE" "$1" "${2:-}"; }
-LJ="{\"on\":true,\"rules\":[{\"day\":\"fri\",\"time\":\"20:00\",\"pct\":80,\"start\":$FRI},{\"day\":\"sat\",\"time\":\"00:00\",\"pct\":90,\"start\":$SAT0}],\"budget\":null,\"warn\":[80,95],\"notify\":false,\"week\":{\"start\":$((R - 604800)),\"reset\":$R,\"source\":\"rate_limits\"},\"plan\":{\"five\":{\"pct\":62,\"reset\":$FIVE},\"week\":{\"pct\":81.3,\"reset\":$R},\"asof\":$NOW,\"fresh\":true},\"onPlan\":true,\"now\":$NOW}"
+LJ="{\"on\":true,\"rules\":[{\"day\":\"sun\",\"time\":\"20:00\",\"pct\":80,\"from\":$((R - 604800)),\"until\":$SUN},{\"day\":\"mon\",\"time\":\"00:00\",\"pct\":90,\"from\":$SUN,\"until\":$MON0}],\"budget\":null,\"warn\":[80,95],\"notify\":false,\"week\":{\"start\":$((R - 604800)),\"reset\":$R,\"source\":\"rate_limits\"},\"plan\":{\"five\":{\"pct\":62,\"reset\":$FIVE},\"week\":{\"pct\":81.3,\"reset\":$R},\"asof\":$NOW,\"fresh\":true},\"onPlan\":true,\"now\":$NOW}"
 check "plan line, Saturday: both windows, the rule in force, as of" "$(pl "$LJ" | head -1)" \
-  "plan · 5 h: 62 % · resets 16:30 · week: from Fri 20:00 81 % · resets Tue 08:00 · stop at 80 % from Fri 20:00 · as of Sat 14:29"
+  "plan · 5 h: 62 % · resets 16:30 · week: until Sun 20:00 81 % · resets Tue 08:00 · stop at 80 % until Sun 20:00 · as of Sat 14:29"
 check "  green, then amber" "$(pl "$LJ" | tail -1)" 'class="ok" class="ok" class="warn" class="warn"'
 check "  the rule reached: its words amber" "$(node -e 'global.CH=require(process.argv[1]+"/viewer/viewer.js");console.log(/pstop warn/.test(require(process.argv[1]+"/viewer/plan.js").line(JSON.parse(process.argv[2]))))' "$HERE" "$LJ")" true
 LW="$(printf '%s' "$LJ" | sed "s/\"pct\":81.3/\"pct\":62/; s/\"now\":$NOW/\"now\":$((FRI - 2 * 86400))/; s/\"asof\":$NOW/\"asof\":$((FRI - 2 * 86400))/")"
-check "Wednesday: the next rule's mark, normal colour" "$(pl "$LW" | head -1 | sed 's/resets [^·]* · week/resets X · week/')" \
-  "plan · 5 h: 62 % · resets X · week: from Fri 20:00 62 % · resets Tue 08:00 · stop at 80 % from Fri 20:00 · as of Wed 20:00"
+check "Wednesday: the ceiling in force, its mark, normal colour" "$(pl "$LW" | head -1 | sed 's/resets [^·]* · week/resets X · week/')" \
+  "plan · 5 h: 62 % · resets X · week: until Sun 20:00 62 % · resets Tue 08:00 · stop at 80 % until Sun 20:00 · as of Wed 20:00"
+LM="$(printf '%s' "$LJ" | sed "s/\"now\":$NOW/\"now\":$MON0/")"
+check "Monday after the last rule: no ceiling, no stop shown" "$(pl "$LM" | head -1 | grep -c 'stop at')" 0
 LS="$(printf '%s' "$LJ" | sed 's/"fresh":true/"fresh":false/')"
 check "old figures: said on the line" "$(pl "$LS" | head -1 | grep -o 'as of .*')" "as of Sat 14:29 · no recent values"
 LA="{\"on\":true,\"rules\":[],\"budget\":{\"cents\":5000,\"amount\":\"50\",\"period\":\"week\",\"start\":$((R - 604800)),\"end\":$R},\"warn\":[80,95],\"notify\":false,\"week\":{\"start\":$((R - 604800)),\"reset\":$R,\"source\":\"conf\"},\"plan\":null,\"onPlan\":false,\"now\":$NOW}"

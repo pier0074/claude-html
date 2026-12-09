@@ -52,6 +52,25 @@ test("text cut once already keeps its count, or adds to it", () => {
   assert.strictEqual(CH.cap("short\n…[truncated, 5 more characters]", 1200), "short\n…[truncated, 5 more characters]");
 });
 
+// An agent's report reaches the session as a "user" record nobody typed.
+test("parse.js: an agent's report is a report, by its origin or, before that, by its blocks", () => {
+  const P = new Function(fs.readFileSync(path.join(__dirname, "../build/parse.js"), "utf8") +
+    "\nreturn claudeHtmlParse;")()(() => ({ text: (s) => s }));
+  const note = "<task-notification>\n<task-id>a</task-id>\n<status>completed</status>\n<result>done</result>\n</task-notification>";
+  const rec = (content, more) => Object.assign({ type: "user", timestamp: "2026-11-01T10:00:00Z", message: { role: "user", content } }, more || {});
+  const role = (r) => P.messagesOf(r).map((m) => m.role).join(",");
+  assert.strictEqual(role(rec(note, { origin: { kind: "task-notification", producer: "x", runId: "y" },
+    promptSource: "system", turnOrigin: "task_notification" })), "report");
+  assert.strictEqual(role(rec(note)), "report", "an older transcript, no origin");
+  assert.strictEqual(role(rec("  \n" + note + "\n" + note + "\n")), "report", "two blocks");
+  assert.strictEqual(role(rec([{ type: "text", text: note }])), "report", "as a text block");
+  assert.strictEqual(role(rec("look at this: " + note)), "user", "typed with one: a prompt");
+  assert.strictEqual(role(rec("fix the bug", { origin: { kind: "human" } })), "user");
+  assert.strictEqual(role(rec(note, { isMeta: true })), "", "harness context stays hidden");
+  assert.strictEqual(role(rec("a note", { isMeta: true, origin: { kind: "peer" } })), "", "a peer's message too");
+  assert.ok(P.isReportText(note) && !P.isReportText("x " + note) && !P.isReportText(""));
+});
+
 // ── tools ────────────────────────────────────────────────────────────
 test("an Edit becomes a diff", () => {
   const out = CH.renderTool({ name: "Edit", input: {
@@ -184,10 +203,72 @@ test("a folded row is guessed at its one summary line, whatever it holds", () =>
 
 // ── Markdown tables ──────────────────────────────────────────────────
 test("a pipe table in a reply is drawn as a table, aligned as its dashes say", () => {
-  const out = CH.prose("Here:\n\n| a | b | c |\n|---|:---:|---:|\n| 1 | `x` | **3** \\| 4 |\n\nafter");
+  const out = CH.prose("Here:\n\n| a | b | c |\n|---|:---:|---:|\n| x | `x` | **3** \\| 4 |\n\nafter");
   assert.ok(out.includes('<table class="md"><thead><tr><th>a</th><th class="ac">b</th><th class="ar">c</th></tr></thead>'), out);
   assert.ok(out.includes('<td class="ac"><code class="ic">x</code></td><td class="ar"><strong>3</strong> | 4</td>'), out);
   assert.ok(out.startsWith('<div class="t">Here:</div>') && out.endsWith('<div class="t">after</div>'), out);
+});
+
+test("a column of figures, not aligned by its writer, is set to the right; one with a word stays left", () => {
+  const out = CH.prose("| n | cost | pct | mixed | left |\n|--|---|---|---|:--|\n" +
+    "| 1,234 | $38.20 | 12.5 % | 3 | 7 |\n| **12** | — | -4 % | three | 8 |\n| `850 ms` | €1 | 0.1% | 4 | 9 |");
+  const heads = out.match(/<th(?: [^>]*)?>/g);
+  assert.deepStrictEqual(heads, ['<th class="ar num">', '<th class="ar num">', '<th class="ar num">', "<th>", "<th>"], out);
+  assert.ok(out.includes('<td class="ar num"><strong>12</strong></td>'), out);
+});
+
+test("a prompt: its tables drawn, everything else as typed, and a table in a fence left alone", () => {
+  assert.strictEqual(CH.typed("plain | text, no table"), '<div class="t">plain | text, no table</div>');
+  assert.strictEqual(CH.typed("<b>x</b>\n  indented"), '<div class="t">&lt;b&gt;x&lt;/b&gt;\n  indented</div>');
+  const out = CH.typed("Look:\n\n| a | b |\n|---|---|\n| <x> | 2 |\n\n  after *not* **bold**");
+  assert.strictEqual(out, '<div class="t">Look:</div><div class="tbl"><table class="md"><thead><tr><th>a</th>' +
+    '<th class="ar num">b</th></tr></thead><tbody><tr><td>&lt;x&gt;</td><td class="ar num">2</td></tr></tbody></table></div>' +
+    '<div class="t">  after *not* **bold**</div>');
+  const fenced = "```\n| a | b |\n|---|---|\n| 1 | 2 |\n```";
+  assert.strictEqual(CH.typed(fenced), '<div class="t">' + CH.esc(fenced) + "</div>");
+});
+
+test("a prompt and a sub-agent's prompt render their tables", () => {
+  const t = "| a | b |\n|---|---|\n| 1 | 2 |";
+  const rows = CH.renderRows([{ role: "user", text: t }, { role: "user", side: true, text: t }]);
+  assert.ok(rows[0].includes('<table class="md">') && rows[0].includes('data-p="1"'), rows[0]);
+  assert.ok(rows[1].includes('<table class="md">') && rows[1].includes("Sub-agent"), rows[1]);
+});
+
+const REPORT = "<task-notification>\n<task-id>a1b2</task-id>\n<tool-use-id>toolu_9</tool-use-id>\n" +
+  "<output-file>/tmp/a1b2.output</output-file>\n<status>completed</status>\n<summary>Agent \"logs\" finished</summary>\n" +
+  "<note>see the file</note>\n<result>## Found\n| k | n |\n|---|---|\n| x | 3 |\n<status>inside the result</status></result>\n" +
+  "<usage><subagent_tokens>46832</subagent_tokens><tool_uses>9</tool_uses><duration_ms>80330</duration_ms></usage>\n</task-notification>";
+
+test("an agent's report: its fields read, the result whole even with tags in it", () => {
+  const r = CH.reportsOf(REPORT + "\n" + REPORT.replace("completed", "failed"));
+  assert.strictEqual(r.length, 2);
+  assert.strictEqual(r[0].status, "completed");
+  assert.strictEqual(r[1].status, "failed");
+  assert.strictEqual(r[0].summary, 'Agent "logs" finished');
+  assert.ok(r[0].result.startsWith("## Found") && r[0].result.endsWith("<status>inside the result</status>"), r[0].result);
+  assert.deepStrictEqual([r[0].task, r[0].tool, r[0].file, r[0].tokens, r[0].uses, r[0].ms],
+    ["a1b2", "toolu_9", "/tmp/a1b2.output", "46832", "9", "80330"]);
+});
+
+test("an agent's report is a block of its own: not a prompt, not numbered, its result as prose", () => {
+  const msgs = [{ role: "user", text: "go" }, { role: "assistant", text: "ok" },
+                { role: "report", text: REPORT }, { role: "user", text: "next" }];
+  const plan = CH.planRows(msgs);
+  assert.deepStrictEqual(plan.prompt, [1, 0, 0, 2]);
+  assert.strictEqual(CH.countPrompts(msgs), 2);
+  assert.strictEqual(CH.countReports(msgs), 1);
+  const row = CH.renderRow(msgs, plan, 2);
+  assert.ok(/class="m report"/.test(row) && !/prompt|data-p|class="pn"/.test(row), row);
+  assert.ok(row.includes("Agent report") && row.includes('<span class="rps ok">completed</span>'), row);
+  assert.ok(row.includes('<div class="h">Found</div>') && row.includes('<table class="md">'), row);
+  assert.ok(row.includes("46.8 k tokens · 9 tool uses · 1 min 20 s"), row);
+  assert.ok(row.includes('<details class="rpm"><summary>details</summary>') && row.includes("toolu_9"), row);
+  assert.ok(!/&lt;task-notification&gt;|&lt;summary&gt;/.test(row), row);
+  const est = CH.estimateRow(msgs, plan, 2, 100);
+  assert.ok(est[0] > 100 && est[0] === est[1], String(est));
+  // Something that is not a report's shape is shown as it is.
+  assert.ok(CH.renderReport("odd").includes('<pre class="code out">odd</pre>'));
 });
 
 test("pipes that are not a table stay text, and table cells are escaped", () => {

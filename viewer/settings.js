@@ -177,8 +177,8 @@
     d.five = P.five && P.five.reset > now ? { tenths: Math.floor(P.five.pct * 10), label: lbl(P.five.reset) } : { tenths: 624, label: "16:30" };
     d.week = P.week ? { tenths: Math.floor(P.week.pct * 10), label: lbl(P.week.reset, true) } : { tenths: 230, label: "Tue 08:00" };
     var c = L.rules && L.rules.length && CHPlan.current ? CHPlan.current(L) : null;
-    d.stop = c ? { pct: c.rule.pct, from: c.rule.day.charAt(0).toUpperCase() + c.rule.day.slice(1) + " " + c.rule.time,
-                   hit: c.force && d.week.tenths >= c.rule.pct * 10 } : { pct: 80, from: "Fri 20:00", hit: false };
+    d.stop = c ? { pct: c.rule.pct, until: c.rule.day.charAt(0).toUpperCase() + c.rule.day.slice(1) + " " + c.rule.time,
+                   hit: d.week.tenths >= c.rule.pct * 10 } : L.rules && L.rules.length ? null : { pct: 80, until: "Fri 20:00", hit: false };
     d.session = "$1.12"; d.today = "$8.40"; d.ctx = 410;
     d.model = { id: "claude-opus-5-5", name: "Opus 5.5" };
     d.project = { name: "Trading", branch: "v2" };
@@ -324,7 +324,7 @@
         (typeof days === "number" && days < 365 ? '<p class="sw">under a year: older transcripts go, and only their archives stay</p>' : ""),
         '<a href="' + esc(DOCS + "transcript-cleanup") + '" target="_blank" rel="noopener">SETUP.md ↗</a>');
       function mark(ok, name) { return '<span class="hook"><span class="' + (ok ? "yes" : "no") + '">' + (ok ? "✓" : "✗") + "</span> " + esc(name) + "</span>"; }
-      var saves = H.Stop && H.SessionEnd && H.PreCompact, guard = H.guardPrompt && H.guardBash;
+      var saves = H.Stop && H.SessionEnd && H.PreCompact, guard = H.guardPrompt && H.guardBash && H.guardAgent !== false;
       var sl = H.statusLine === "ours" || H.statusLine === "wrapped";
       var fix = [];
       if (!saves || !sl || (!guard && shown(S.byKey.CLAUDE_HTML_GUARD) !== "off")) fix.push(copy(cd + "./install.sh", "copy ./install.sh"));
@@ -333,9 +333,10 @@
         '<p class="sx">' + mark(H.Stop, "save after a reply (Stop)") + mark(H.SessionEnd, "save at the end (SessionEnd)") +
         mark(H.PreCompact, "save before compacting (PreCompact)") + "</p>" +
         '<p class="sx">' + mark(H.guardPrompt, "guard: prompts") + mark(H.guardBash, "guard: commands") +
+        mark(H.guardAgent, "limits: new agents") +
         mark(sl, "status line" + (H.statusLine === "wrapped" ? ", around yours" : H.statusLine === "yours" ? ": yours, not claude-html's" : "")) + "</p>" +
         '<p class="sh">' + code("./install.sh") + " adds what is missing beside your own hooks; " + code("./install.sh --no-guard") +
-        " leaves the guard's two out and turns it off. Run either in the clone.</p>" +
+        " leaves the guard's three out and turns it off. Run either in the clone.</p>" +
         (fix.length ? '<p class="sx">' + fix.join(" ") + "</p>" : ""),
         '<a href="' + esc(DOCS + "hooks") + '" target="_blank" rel="noopener">SETUP.md ↗</a>');
       return h;

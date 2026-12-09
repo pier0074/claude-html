@@ -79,6 +79,20 @@ function claudeHtmlParse(redactor) {
       .replace(SYSTEM_BLOCK, "").replace(COMMAND_BLOCK, "").trim();
   }
 
+  // A sub-agent's report. Claude Code hands it to the session as a "user"
+  // record nobody typed: origin.kind "task-notification" since it says so,
+  // and before that a text made only of <task-notification> blocks. It is
+  // a message of its own kind, "report": not a prompt, so never numbered
+  // nor counted as one.
+  var REPORT_BLOCK = /<task-notification>[\s\S]*?<\/task-notification>/g;
+  function isReportText(text) {
+    var t = String(text == null ? "" : text).trim();
+    return t.indexOf("<task-notification>") === 0 && !t.replace(REPORT_BLOCK, "").trim();
+  }
+  function isReportRecord(e) {
+    return !!(e && e.origin && typeof e.origin === "object" && e.origin.kind === "task-notification");
+  }
+
   // A tool's output, or an export's: its text, and a picture as [image].
   function blocksToText(content) {
     if (typeof content === "string") return content;
@@ -124,15 +138,17 @@ function claudeHtmlParse(redactor) {
     var content = (e.message || {}).content;
     if (t === "user") {
       if (e.isMeta) return msgs;
+      var report = isReportRecord(e);
+      var said = function (tx) { return report || isReportText(tx) ? "report" : "user"; };
       if (typeof content === "string") {
         var text1 = red(cleanUserText(content));
-        if (text1) msgs.push({ role: "user", timestamp: ts, side: side, text: text1 });
+        if (text1) msgs.push({ role: said(text1), timestamp: ts, side: side, text: text1 });
       } else if (Array.isArray(content)) {
         content.forEach(function (b) {
           if (!b || typeof b !== "object") return;
           if (b.type === "text") {
             var tx = red(cleanUserText(b.text));
-            if (tx) msgs.push({ role: "user", timestamp: ts, side: side, text: tx });
+            if (tx) msgs.push({ role: said(tx), timestamp: ts, side: side, text: tx });
           } else if (b.type === "image") {
             msgs.push({ role: "user", timestamp: ts, side: side, text: "[image]" });
           } else if (b.type === "tool_result") {
@@ -286,7 +302,7 @@ function claudeHtmlParse(redactor) {
   return {
     PEEK_LINES: PEEK_LINES,
     cap: cap, capRed: capRed, hashText: hashText,
-    cleanUserText: cleanUserText, blocksToText: blocksToText,
+    cleanUserText: cleanUserText, blocksToText: blocksToText, isReportText: isReportText,
     messagesOf: messagesOf, peekLine: peekLine,
     newReplies: newReplies, usageLine: usageLine, newCost: newCost, costLine: costLine
   };

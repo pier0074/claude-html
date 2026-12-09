@@ -315,6 +315,7 @@ function run(argv) {
   var P = new Function(PARSE_SRC + "\nreturn claudeHtmlParse;")()(function () { return RED; });
   var capRed = P.capRed, hashText = P.hashText;
   var cleanUserText = P.cleanUserText, blocksToText = P.blocksToText, messagesOf = P.messagesOf;
+  var isReportText = P.isReportText;
   var PEEK_LINES = P.PEEK_LINES, peekLine = P.peekLine, newReplies = P.newReplies, usageLine = P.usageLine;
   var newCost = P.newCost, costLine = P.costLine;
   // lines.js: a transcript read a piece of whole lines at a time, as the
@@ -708,7 +709,10 @@ function run(argv) {
   function newFirst() { return { done: false, value: "", fallback: "" }; }
   function firstStep(f, m) {
     if (f.done || m.role !== "user" || m.side) return;
-    var t = clean(m.text);
+    // A table pasted in the prompt is drawn on the page, not read as its
+    // title: its rows are left out.
+    var t = clean(String(m.text || "").split("\n")
+      .filter(function (l) { return !/^\s*\|/.test(l); }).join("\n"));
     if (!t) return;
     if (t.charAt(0) === "/") { f.fallback = f.fallback || t; return; }
     f.value = t.slice(0, 110);
@@ -982,7 +986,7 @@ function run(argv) {
   // The rows of the message at index i: each depends on that message alone.
   function searchRowsOf(m, i) {
     var rows = [];
-    if (m.role !== "user" && m.role !== "assistant") return rows;
+    if (m.role !== "user" && m.role !== "assistant" && m.role !== "report") return rows;
     // Seconds, not the ISO string: a result shows when it was said and the
     // list is ordered by it, and this is a few bytes against several MB.
     var when = 0;
@@ -993,7 +997,14 @@ function run(argv) {
     [["t", m.text], ["k", m.thinking]].forEach(function (pair) {
       var text = String(pair[1] == null ? "" : pair[1]).split(/\s+/).join(" ").trim();
       if (!text) return;
-      rows.push([i, m.role === "assistant" ? pair[0] : "u", text, when]);
+      // A report is found by what it says: not its ids, its file or its
+      // figures, and not its tags.
+      if (m.role === "report") {
+        text = text.replace(/<(task-id|tool-use-id|output-file|usage)>[\s\S]*?<\/\1>/g, " ")
+          .replace(/<\/?[a-z][a-z_-]*>/g, " ").split(/\s+/).join(" ").trim();
+      }
+      if (!text) return;
+      rows.push([i, m.role === "assistant" ? pair[0] : m.role === "report" ? "r" : "u", text, when]);
     });
     return rows;
   }
@@ -1943,6 +1954,11 @@ function run(argv) {
         var fixed = fmt >= PARSED_FORMAT ? { messages: amsgs, inferred: false } : repairArchiveRoles(amsgs);
         msgs = fixed.messages;
         if (fixed.inferred) kind = "archive (inferred)";
+        // A sub-agent's report, archived before it had a kind of its own,
+        // as something said: it is a report, as the transcript's page has it.
+        msgs.forEach(function (m, k) {
+          if (m && m.role === "user" && isReportText(m.text)) msgs[k] = Object.assign({}, m, { role: "report" });
+        });
         if (fmt >= PARSED_FORMAT && typeof parsed.title === "string") archTitle = parsed.title;
         // Tokens are recorded nowhere but the transcript. An archive written
         // since the archiver started keeping them has them; for an older one

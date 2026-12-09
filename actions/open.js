@@ -155,7 +155,10 @@ function platform() {
     shell.includeStandardAdditions = true;
     var quote = function (s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; };
     var sh = function (cmd, args) {
-      try { return shell.doShellScript([cmd].concat(args).map(quote).join(" ") + " 2>/dev/null"); }
+      // What it printed, whatever its exit status, as under node: lsof -p
+      // with one process gone in between exits 1 yet lists the others, and
+      // doShellScript would throw that list away.
+      try { return shell.doShellScript([cmd].concat(args).map(quote).join(" ") + " 2>/dev/null || true"); }
       catch (e) { return ""; }
     };
     return {

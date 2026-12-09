@@ -3,7 +3,7 @@
 # after every reply (and on a timer, if refreshInterval is set) with a
 # JSON note on stdin, and shows what it prints under the input box:
 #
-#   plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████▌░ 81 % ↻Tue 08:00 · stop at 80 % from Fri 20:00
+#   plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████▌░ 81 % ↻Tue 08:00 · stop at 80 % until Fri 20:00
 #   budget · week $38.20 of $50 ███████▌░░ 76 % ↻Tue 08:00 · this session $1.12
 #
 #   bash statusline.sh                  ours alone
@@ -284,7 +284,7 @@ if . "$HERE/lib/limits.sh" 2>/dev/null; then
             ch_lim_current
             if [ "$CH_LIM_CUR" != 0 ]; then
               _c=""; [ "$SL_COLOR" = level ] && [ -n "$CH_LIM_CUR_FORCE" ] && [ "$_wt" -ge $(( CH_LIM_RP[CH_LIM_CUR] * 10 )) ] && _c="$CA"
-              _N="${_c}stop at ${CH_LIM_RP[$CH_LIM_CUR]} % from ${CH_LIM_RL[$CH_LIM_CUR]}${_c:+$C0}"
+              _N="${_c}stop at ${CH_LIM_RP[$CH_LIM_CUR]} % until ${CH_LIM_RL[$CH_LIM_CUR]}${_c:+$C0}"
               _K="${_c}stop${CH_LIM_RP[$CH_LIM_CUR]}%${_c:+$C0}"; _add
             fi
           fi ;;

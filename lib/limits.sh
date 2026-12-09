@@ -114,8 +114,9 @@ ch_lim_settings() {
   ch_lim_parse_warn "$CLAUDE_HTML_BUDGET_WARN" || :
 }
 
-# A rule: from a weekday and a local time until the weekly reset, a new
-# prompt is stopped once the week is past its percentage. Written
+# A rule: a ceiling until a weekday and a local time, counted from the
+# weekly reset (ch_lim_rule_starts): until then, a new prompt is stopped
+# once the week is past its percentage. Written
 # "fri 20:00 80%", several joined by " · " (or a comma or semicolon).
 # Into CH_LIM_N and, from 1, CH_LIM_RD (1 Monday … 7 Sunday), CH_LIM_RH,
 # CH_LIM_RM, CH_LIM_RP, CH_LIM_RT (canonical) and CH_LIM_RL ("Fri 20:00");
@@ -354,18 +355,24 @@ ch_lim_week() {
   CH_WR=$_LT
 }
 
-# When each rule starts in the week [CH_WS, CH_WR): the first time its
-# weekday and local hour come round from the week's start. Into
-# CH_LIM_RS[i]. Kept in the state by the week and the rules, so the
-# status line works it out once a week.
+# Each rule is a ceiling until its time: from the week's start (the
+# reset) the rule whose time comes first is in force until that time, the
+# next until its own, and after the last nothing applies until the reset.
+# A rule's time in the week [CH_WS, CH_WR] is the first time its weekday
+# and local hour come round after the week's start; one exactly at the
+# start is the week's end, so it covers the whole week. Into CH_LIM_RS[i]
+# (its time, which ends it) and CH_LIM_RF[i] (when it comes into force:
+# the latest other rule's time before its own, else the week's start).
+# Kept in the state by the week and the rules, so the status line works
+# it out once a week.
 ch_lim_rule_starts() {
   local key i base off
   ch_lim_rules_text
-  key="${_RTXT//[ ·:%]/}"; key="$CH_WS:$key"
+  key="${_RTXT//[ ·:%]/}"; key="u$CH_WS:$key"
   if [ "${S_wk_key:-}" = "$key" ] && [ -n "${S_wk_starts:-}" ]; then
     i=1
     for off in ${S_wk_starts//,/ }; do CH_LIM_RS[$i]=$off; i=$((i + 1)); done
-    [ $((i - 1)) = "$CH_LIM_N" ] && return 0
+    [ $((i - 1)) = "$CH_LIM_N" ] && { ch_lim_rule_froms; return 0; }
   fi
   [ "$CH_LIM_N" -gt 0 ] || return 0
   ch_lim_local "$CH_WS" || return 1
@@ -375,11 +382,29 @@ ch_lim_rule_starts() {
   while [ $i -le "$CH_LIM_N" ]; do
     off=$(( (CH_LIM_RD[$i] - u + 7) % 7 ))
     ch_lim_mktime $((base + off)) "${CH_LIM_RH[$i]}" "${CH_LIM_RM[$i]}" "$hint" || return 1
-    [ "$_LT" -lt "$CH_WS" ] && { ch_lim_mktime $((base + off + 7)) "${CH_LIM_RH[$i]}" "${CH_LIM_RM[$i]}" "$hint" || return 1; }
+    [ "$_LT" -le "$CH_WS" ] && { ch_lim_mktime $((base + off + 7)) "${CH_LIM_RH[$i]}" "${CH_LIM_RM[$i]}" "$hint" || return 1; }
+    # A week shortened by a change of the clocks can put the same weekday
+    # and hour a moment past its end: it is the end.
+    [ "$_LT" -gt "$CH_WR" ] && _LT=$CH_WR
     CH_LIM_RS[$i]=$_LT; starts="${starts:+$starts,}$_LT"
     i=$((i + 1))
   done
   S_wk_key="$key"; S_wk_starts="$starts"; CH_LIM_STARTS_NEW=1
+  ch_lim_rule_froms
+}
+# When each rule comes into force, from the times: arithmetic only.
+ch_lim_rule_froms() {
+  local i j f
+  i=1
+  while [ $i -le "$CH_LIM_N" ]; do
+    f=$CH_WS; j=1
+    while [ $j -le "$CH_LIM_N" ]; do
+      [ "${CH_LIM_RS[$j]}" -lt "${CH_LIM_RS[$i]}" ] && [ "${CH_LIM_RS[$j]}" -gt "$f" ] && f=${CH_LIM_RS[$j]}
+      j=$((j + 1))
+    done
+    CH_LIM_RF[$i]=$f
+    i=$((i + 1))
+  done
 }
 
 # Whether the figures are recent enough to act on: seen within six hours,
@@ -398,37 +423,33 @@ ch_lim_on_plan() {
   [ $(( CH_NOW - S_plan_seen )) -le $((CH_LIM_WEEK + 86400)) ]
 }
 
-# The rule that matters now, into CH_LIM_CUR (0 for none) and
-# CH_LIM_CUR_FORCE (1 when it is in force): of those in force, the one
-# with the lowest percentage; else the next to start. Needs the starts.
+# The ceiling in force now, into CH_LIM_CUR (0 when none: past the last
+# rule's time, nothing applies until the reset): the rule whose window
+# [CH_LIM_RF, CH_LIM_RS) holds now; of two at the same time, the lower.
+# Exactly at a rule's time, the next one applies. Needs the starts.
+# CH_LIM_CUR_FORCE is 1 when there is one, for the callers that ask.
 ch_lim_current() {
-  local i best=0 bestp=101 next=0 nexts=0
+  local i bestp=101
   CH_LIM_CUR=0; CH_LIM_CUR_FORCE=""
+  [ "$CH_NOW" -lt "$CH_WR" ] || return 0
   i=1
   while [ $i -le "$CH_LIM_N" ]; do
-    if [ "${CH_LIM_RS[$i]}" -le "$CH_NOW" ] && [ "$CH_NOW" -lt "$CH_WR" ]; then
-      [ "${CH_LIM_RP[$i]}" -lt "$bestp" ] && { best=$i; bestp=${CH_LIM_RP[$i]}; }
-    elif [ "$next" = 0 ] || [ "${CH_LIM_RS[$i]}" -lt "$nexts" ]; then
-      next=$i; nexts=${CH_LIM_RS[$i]}
+    if [ "${CH_LIM_RF[$i]}" -le "$CH_NOW" ] && [ "$CH_NOW" -lt "${CH_LIM_RS[$i]}" ] &&
+       [ "${CH_LIM_RP[$i]}" -lt "$bestp" ]; then
+      CH_LIM_CUR=$i; bestp=${CH_LIM_RP[$i]}
     fi
     i=$((i + 1))
   done
-  if [ "$best" != 0 ]; then CH_LIM_CUR=$best; CH_LIM_CUR_FORCE=1; else CH_LIM_CUR=$next; fi
+  [ "$CH_LIM_CUR" != 0 ] && CH_LIM_CUR_FORCE=1
+  return 0
 }
-# The rule that stops a prompt now, into CH_LIM_HIT (0 for none): in
-# force, and the week at or past its percentage. Needs fresh figures.
+# The rule that stops a prompt now, into CH_LIM_HIT (0 for none): the
+# ceiling in force, and the week at or past it. Needs fresh figures.
 ch_lim_hit() {
-  local i bestp=101
   CH_LIM_HIT=0
   ch_lim_tenths "${S_week_pct:-}" || return 1
-  i=1
-  while [ $i -le "$CH_LIM_N" ]; do
-    if [ "${CH_LIM_RS[$i]}" -le "$CH_NOW" ] && [ "$CH_NOW" -lt "$CH_WR" ] &&
-       [ "$_TEN" -ge $(( CH_LIM_RP[$i] * 10 )) ] && [ "${CH_LIM_RP[$i]}" -lt "$bestp" ]; then
-      CH_LIM_HIT=$i; bestp=${CH_LIM_RP[$i]}
-    fi
-    i=$((i + 1))
-  done
+  ch_lim_current
+  [ "$CH_LIM_CUR" != 0 ] && [ "$_TEN" -ge $(( CH_LIM_RP[CH_LIM_CUR] * 10 )) ] && CH_LIM_HIT=$CH_LIM_CUR
   [ "$CH_LIM_HIT" != 0 ]
 }
 
@@ -530,9 +551,9 @@ ch_lim_banner() {   # text
 
 # ── announcements, from the Stop hook ────────────────────────────────
 # One line in Claude Code after a reply, never twice for the same thing:
-# a rule about to apply (it starts within the next twelve hours and the
-# week is already within five points of it), a rule that has started
-# (the same nearness), a budget level reached (for API use). Never the
+# the ceiling in force with the week within five points of it, a lower
+# ceiling about to come into force (within the next twelve hours, the
+# same nearness), a budget level reached (for API use). Never the
 # plan's own percentages: Claude Code warns about those itself. Prints
 # the lines, one per thing; remembers them in the marks.
 CH_LIM_SOON=$((12 * 3600))
@@ -545,17 +566,20 @@ ch_lim_announce() {   # [session id]
   if [ "$CH_LIM_N" -gt 0 ] && ch_lim_fresh && ch_lim_week && ch_lim_rule_starts && ch_lim_tenths "$S_week_pct"; then
     ch_lim_round "$S_week_pct"; wk=$_RND
     i=1
+    ch_lim_current
     while [ $i -le "$CH_LIM_N" ]; do
       p=${CH_LIM_RP[$i]}
       if [ "$_TEN" -ge $(( (p - 5) * 10 )) ]; then
         line=""
-        if [ "$CH_NOW" -ge "${CH_LIM_RS[$i]}" ]; then
+        if [ "$i" = "$CH_LIM_CUR" ]; then
           ch_lim_told "$CH_WR" "start-${CH_LIM_RS[$i]}-$p" ||
-            { line="your stop rule is in force since ${CH_LIM_RL[$i]} at $p % · week now $wk %"
+            { line="your stop rule is in force: stop at $p % until ${CH_LIM_RL[$i]} · week now $wk %"
               M_told="$M_told $CH_WR:start-${CH_LIM_RS[$i]}-$p $CH_WR:soon-${CH_LIM_RS[$i]}-$p"; }
-        elif [ $(( CH_LIM_RS[$i] - CH_NOW )) -le "$CH_LIM_SOON" ]; then
+        elif [ "${CH_LIM_RF[$i]}" -gt "$CH_NOW" ] && [ $(( CH_LIM_RF[$i] - CH_NOW )) -le "$CH_LIM_SOON" ]; then
+          # A lower ceiling comes next: said before it comes.
           ch_lim_told "$CH_WR" "soon-${CH_LIM_RS[$i]}-$p" ||
-            { line="your stop rule starts ${CH_LIM_RL[$i]} at $p % · week now $wk %"
+            { ch_lim_wlabel "${CH_LIM_RF[$i]}"
+              line="your stop rule from $_LBL: stop at $p % until ${CH_LIM_RL[$i]} · week now $wk %"
               M_told="$M_told $CH_WR:soon-${CH_LIM_RS[$i]}-$p"; }
         fi
         [ -n "$line" ] && { CH_ANN="${CH_ANN:+$CH_ANN
@@ -606,7 +630,7 @@ ch_lim_json() {
   while [ $i -le "$CH_LIM_N" ]; do
     ch_lim_day_name "${CH_LIM_RD[$i]}"
     printf -v _hm '%02d:%02d' "${CH_LIM_RH[$i]}" "${CH_LIM_RM[$i]}"
-    o="{\"day\":\"$_DW\",\"time\":\"$_hm\",\"pct\":${CH_LIM_RP[$i]},\"start\":${CH_LIM_RS[$i]:-null}}"
+    o="{\"day\":\"$_DW\",\"time\":\"$_hm\",\"pct\":${CH_LIM_RP[$i]},\"from\":${CH_LIM_RF[$i]:-null},\"until\":${CH_LIM_RS[$i]:-null}}"
     rules="${rules:+$rules,}$o"
     i=$((i + 1))
   done
@@ -628,8 +652,9 @@ ch_lim_json() {
 
 # ── the stop, from the guard's prompt hook ───────────────────────────
 # Gentle: only a new prompt is ever stopped, never a task already running
-# and never a command. When a rule is in force and the week is at or past
-# its percentage — or, for API use, the budget is spent — the prompt waits
+# and never a command (a session run by its agents' reports is wound down
+# instead: the soft stop, below). When the week is at or past the ceiling
+# in force — or, for API use, the budget is spent — the prompt waits
 # for an answer in the guard's own window: Cancel (picked already), Allow
 # once, Allow until the reset, Stop (the rule, or the budget, off). With
 # no one at the screen, the answer is the next prompt, one word: cancel,
@@ -656,6 +681,9 @@ ch_lim_prompt() {   # note clone
   [[ "$note" =~ $re ]] && sid="${BASH_REMATCH[1]}"
   dir="$HOME/.claude/.claude-html-guard"; pend="$dir/limits-$sid"; pass="$dir/limits-pass-$sid"
   ch_lim_now
+  # A prompt typed is a new turn: what the owner allowed for the last one
+  # (ch_lim_turn_allow) ends here.
+  rm -f "$dir/limits-turn-$sid" 2>/dev/null
   re='"prompt"[[:space:]]*:[[:space:]]*"[[:space:]]*([A-Za-z]{1,8})[[:space:]]*"'
   if [[ "$note" =~ $re ]]; then ch_lim_lower "${BASH_REMATCH[1]}"; word="$_lc"; fi
   if [ -f "$pend" ]; then
@@ -694,11 +722,59 @@ ch_lim_prompt() {   # note clone
   # A one-time allow, given in words, is good for the next prompt.
   if [ -f "$pass" ]; then
     read -r ptime < "$pass" 2>/dev/null; rm -f "$pass"
-    case "$ptime" in ''|*[!0-9]*) ;; *) [ $((CH_NOW - ptime)) -lt 600 ] && return 0 ;; esac
+    case "$ptime" in ''|*[!0-9]*) ;; *) [ $((CH_NOW - ptime)) -lt 600 ] && { ch_lim_turn_allow "$sid"; return 0; } ;; esac
   fi
 
-  # ── is anything reached ──
-  local kind="" head k1 v1 k2 v2 c3 c4 text box conf="$CONF"
+  ch_lim_reached "$sid"
+  local kind="$CH_LR_KIND" head="$CH_LR_HEAD" k1="$CH_LR_K1" v1="$CH_LR_V1" k2="$CH_LR_K2" v2="$CH_LR_V2"
+  local c3="$CH_LR_C3" c4="$CH_LR_C4" text="$CH_LR_TEXT" box="$CH_LR_BOX"
+  prule="$CH_LR_RULE"
+  [ -n "$kind" ] || return 0
+
+  # Pending before anything is asked: if Claude Code gives up on this hook
+  # while the window waits, the words still answer it.
+  mkdir -p "$dir" 2>/dev/null
+  printf '%s %s %s\n' "$CH_NOW" "$kind" "${prule// /_}" > "$pend"
+  ans=""
+  if ! ch_is_off "${CLAUDE_HTML_GUARD_DIALOG:-on}" && . "$here/lib/platform.sh" 2>/dev/null; then
+    CH_HERE="$here"
+    if ch_detect 2>/dev/null && ch_can_ask; then
+      ans="$(ch_choose_limit "$head" "$k1" "$v1" "$k2" "$v2" "$c3" "$c4" "$box" 2>/dev/null)" || ans=""
+    fi
+  fi
+  case "$ans" in
+    cancel) rm -f "$pend"; ch_lim_block "Dropped. Nothing was sent." ;;
+    allow) rm -f "$pend"; ch_lim_turn_allow "$sid" ;;
+    until)
+      rm -f "$pend"
+      if [ "$kind" = budget ]; then M_ballow=$CH_PE; else M_allow=$CH_WR; fi
+      ch_lim_write_marks ;;
+    stop)
+      rm -f "$pend"
+      if [ "$kind" = budget ]; then ch_conf_set CLAUDE_HTML_BUDGET off
+      else ch_lim_conf_rules_without "$prule"; fi ;;
+    timeout)
+      # The words answer it for ten minutes from now, the window closed:
+      # it may have waited up to an hour (CLAUDE_HTML_GUARD_WAIT).
+      ch_lim_now
+      printf '%s %s %s\n' "$CH_NOW" "$kind" "${prule// /_}" > "$pend"
+      ch_lim_lower "$head"
+      ch_lim_block "⏸ claude-html: ${_lc/api/API} and nobody answered within $(ch_span "$CH_GUARD_LIMIT").
+  Nothing was sent. Answer:  cancel · allow · until · stop" ;;
+    *) ch_lim_block "$text" ;;
+  esac
+  return 0
+}
+
+# ── is a stop reached ────────────────────────────────────────────────
+# What the prompt hook stops on, and what the soft stop below follows:
+# a rule's ceiling in force and reached (not allowed until the reset), or,
+# for API use, the budget spent (not allowed until its reset). Into
+# CH_LR_KIND (rule, budget, or empty for nothing), CH_LR_WHY (one line,
+# for Claude), CH_LR_RULE, and the window's and the words' texts. Needs
+# ch_lim_read_state and ch_lim_read_marks.
+ch_lim_reached() {   # session id
+  local sid="${1:-}" kind="" head="" k1="" v1="" k2="" v2="" c3="" c4="" text="" box="" prule="" why="" conf="$CONF"
   case "$conf" in "$HOME"/*) conf="~/${conf#"$HOME"/}" ;; esac
   if [ "$CH_LIM_N" -gt 0 ] && ch_lim_fresh && ch_lim_week && ch_lim_rule_starts && ch_lim_hit &&
      ! [ "${M_allow:-0}" -gt "$CH_NOW" ] 2>/dev/null; then
@@ -707,7 +783,8 @@ ch_lim_prompt() {   # note clone
     ch_lim_round "$S_week_pct"; ch_lim_wlabel "$CH_WR"
     head="Weekly limit rule reached"
     k1="Used:"; v1="$_RND % of the week  ·  resets $_LBL"
-    k2="Rule:"; v2="from ${CH_LIM_RL[$i]}, stop at ${CH_LIM_RP[$i]} %"
+    k2="Rule:"; v2="until ${CH_LIM_RL[$i]}, stop at ${CH_LIM_RP[$i]} %"
+    why="the owner's weekly stop rule is reached: the plan's week is at $_RND %, and until ${CH_LIM_RL[$i]} the rule stops at ${CH_LIM_RP[$i]} % (resets $_LBL)"
     c3="Allow until the reset — no more asking this week"; c4="Stop — turn this rule off"
     prule="${CH_LIM_RT[$i]}"
     # What the arrow on the rule opens: every rule, this one marked, as
@@ -719,14 +796,14 @@ in $conf
     local j=1
     while [ $j -le "$CH_LIM_N" ]; do
       box="$box
-  $j  from ${CH_LIM_RL[$j]}, stop at ${CH_LIM_RP[$j]} %"
+  $j  until ${CH_LIM_RL[$j]}, stop at ${CH_LIM_RP[$j]} %"
       [ $j = "$i" ] && box="$box   ← reached"
       j=$((j + 1))
     done
     box="$box
 
 claude-html --limits remove $i   takes this rule out"
-    text="⚠ claude-html: your prompt has been interrupted — weekly limit rule reached ($_RND % of the week, resets $_LBL; rule: from ${CH_LIM_RL[$i]}, stop at ${CH_LIM_RP[$i]} %).
+    text="⚠ claude-html: your prompt has been interrupted — weekly limit rule reached ($_RND % of the week, resets $_LBL; rule: until ${CH_LIM_RL[$i]}, stop at ${CH_LIM_RP[$i]} %).
   Nothing was sent. Answer:
 
   cancel  do not send
@@ -756,41 +833,59 @@ claude-html --limits budget off   turns the budget off"
   allow   send this prompt only
   until   no more asking until the reset ($_LBL)
   stop    turn the budget off (claude-html --limits budget $CH_LIM_BP $CH_LIM_BA brings it back)"
+      why="the owner's API budget is reached: $_MON of \$$CH_LIM_BA $_PW (resets $_LBL)"
     fi
   fi
-  [ -n "$kind" ] || return 0
+  CH_LR_KIND="$kind"; CH_LR_HEAD="$head"; CH_LR_K1="$k1"; CH_LR_V1="$v1"; CH_LR_K2="$k2"; CH_LR_V2="$v2"
+  CH_LR_C3="$c3"; CH_LR_C4="$c4"; CH_LR_TEXT="$text"; CH_LR_BOX="$box"; CH_LR_RULE="$prule"; CH_LR_WHY="$why"
+}
 
-  # Pending before anything is asked: if Claude Code gives up on this hook
-  # while the window waits, the words still answer it.
+# ── the soft stop, for a session driven by its agents' reports ───────
+# A sub-agent's report reaches the session as a prompt it did not type
+# (<task-notification>), and the guard lets every report through: a
+# report stopped is a report lost. So when a stop applies, nothing that
+# runs is cut off; the session is wound down instead. A report goes
+# through carrying a note for Claude (additionalContext) that the stop is
+# reached: agents still running may finish and report, no new agent and
+# no new work may start, it is to sum up for the owner and stop. And a
+# new agent is refused (the PreToolUse hook on Agent, Task before it):
+# every other tool stays allowed, so a running agent can finish.
+#
+# Typed prompts are stopped as before. When the owner lets one through
+# ("allow"), what it sets going is allowed too, reports and agents, until
+# the next prompt typed in that session: one more turn, not a new week.
+# "Until the reset" and "stop" end the stop for everything, as they do
+# for prompts.
+ch_lim_turn_allow() {   # session id
+  local dir="$HOME/.claude/.claude-html-guard"
   mkdir -p "$dir" 2>/dev/null
-  printf '%s %s %s\n' "$CH_NOW" "$kind" "${prule// /_}" > "$pend"
-  ans=""
-  if ! ch_is_off "${CLAUDE_HTML_GUARD_DIALOG:-on}" && . "$here/lib/platform.sh" 2>/dev/null; then
-    CH_HERE="$here"
-    if ch_detect 2>/dev/null && ch_can_ask; then
-      ans="$(ch_choose_limit "$head" "$k1" "$v1" "$k2" "$v2" "$c3" "$c4" "$box" 2>/dev/null)" || ans=""
-    fi
-  fi
-  case "$ans" in
-    cancel) rm -f "$pend"; ch_lim_block "Dropped. Nothing was sent." ;;
-    allow) rm -f "$pend" ;;
-    until)
-      rm -f "$pend"
-      if [ "$kind" = budget ]; then M_ballow=$CH_PE; else M_allow=$CH_WR; fi
-      ch_lim_write_marks ;;
-    stop)
-      rm -f "$pend"
-      if [ "$kind" = budget ]; then ch_conf_set CLAUDE_HTML_BUDGET off
-      else ch_lim_conf_rules_without "$prule"; fi ;;
-    timeout)
-      # The words answer it for ten minutes from now, the window closed:
-      # it may have waited up to an hour (CLAUDE_HTML_GUARD_WAIT).
-      ch_lim_now
-      printf '%s %s %s\n' "$CH_NOW" "$kind" "${prule// /_}" > "$pend"
-      ch_lim_lower "$head"
-      ch_lim_block "⏸ claude-html: ${_lc/api/API} and nobody answered within $(ch_span "$CH_GUARD_LIMIT").
-  Nothing was sent. Answer:  cancel · allow · until · stop" ;;
-    *) ch_lim_block "$text" ;;
-  esac
+  printf '%s\n' "$CH_NOW" > "$dir/limits-turn-${1:-unknown}" 2>/dev/null
   return 0
+}
+ch_lim_esc() {   # text -> _ESC, a JSON string's inside
+  _ESC="$1"
+  _ESC="${_ESC//\\/\\\\}"; _ESC="${_ESC//\"/\\\"}"; _ESC="${_ESC//$'\n'/\\n}"; _ESC="${_ESC//$'\t'/ }"
+}
+# Whether the soft stop applies for this session now: into CH_LR_*, as
+# ch_lim_reached; fails when it does not.
+ch_lim_soft() {   # note
+  local note="$1" sid=unknown re
+  re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._-]{1,128})"'
+  [[ "$note" =~ $re ]] && sid="${BASH_REMATCH[1]}"
+  [ -f "$HOME/.claude/.claude-html-guard/limits-turn-$sid" ] && return 1
+  ch_lim_now; ch_lim_read_state; ch_lim_read_marks
+  ch_lim_reached "$sid"
+  [ -n "$CH_LR_KIND" ]
+}
+# A report, when a stop applies: let through, with the note for Claude.
+ch_lim_report() {   # note
+  ch_lim_soft "$1" || return 0
+  ch_lim_esc "claude-html: $CH_LR_WHY. Wind down now: agents already running may finish and report, and their reports will reach you; do not start any new agent (launching one is refused) or any new work. Sum up for the owner what is done and what is still open, then stop."
+  printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"%s"}}\n' "$_ESC"
+}
+# A new agent, when a stop applies: refused, with the reason.
+ch_lim_agent() {   # note
+  ch_lim_soft "$1" || return 0
+  ch_lim_esc "claude-html: $CH_LR_WHY, so no new agent is started. Agents already running may finish and report; sum up for the owner what is done and what is still open, then stop. (The owner lifts this by allowing a prompt, or with \"until\" or \"stop\" when one is stopped, or with claude-html --limits.)"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$_ESC"
 }

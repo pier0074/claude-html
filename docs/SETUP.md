@@ -540,7 +540,7 @@ recorded for a session, or, for one with none, its tokens at the
 own cost while no save has counted it.
 
 ```text
-plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████▌░ 81 % ↻Tue 08:00 · stop at 80 % from Fri 20:00
+plan · 5 h ██████░░░░ 62 % ↻16:30 · week ████████▌░ 81 % ↻Tue 08:00 · stop at 80 % until Fri 20:00
 budget · week $38.20 of $50 ███████▌░░ 76 % ↻Tue 08:00 · this session $1.12
 ```
 
@@ -557,12 +557,30 @@ yours that fails or takes more than three seconds costs its own part only.
 `claude-html --uninstall` gives yours back exactly; a re-run changes
 nothing.
 
-**Stop rules.** A rule says: from this weekday and time until the weekly
-reset, a new prompt is stopped once the week is past this percentage.
+**Stop rules.** Each rule is a **ceiling until its time**, counted from the
+weekly reset: until that weekday and time, a new prompt is stopped once
+the week is past this percentage. The rules take turns in the order their
+times come round after the reset: the first applies from the reset to its
+time, the next from there to its own, and after the last nothing applies
+(100 %) until the reset.
 
 ```bash
-CLAUDE_HTML_LIMIT_RULES="fri 20:00 80% · sat 00:00 90%"   # or joined by commas
+CLAUDE_HTML_LIMIT_RULES="wed 20:00 65% · thu 20:00 75% · fri 20:00 90%"   # or joined by commas
 ```
+
+With the week resetting on Tuesday, this means: at most 65 % until
+Wednesday 20:00, then 75 % until Thursday 20:00, then 90 % until Friday
+20:00, then no rule until the reset. Exactly at a rule's time the next one
+applies. A rule's time is the first time its weekday and hour come round
+after the reset, so a rule on the reset's own weekday before its hour
+falls at the end of the week, and one at the reset's very moment covers
+the whole week. Two rules at the same time: the lower applies.
+
+**Changed in 3.9.0.** Until 3.8 a rule meant the opposite: from its time
+until the reset, so before Wednesday 20:00 the example above stopped
+nothing and the whole week could be spent early. The syntax is the same,
+so a conf from before keeps working, with the new meaning: read your rules
+again (`claude-html --limits` lists them as "until …, stop at … %").
 
 The stop is gentle: only a **new prompt** waits, in the guard's own window,
 Cancel picked already:
@@ -582,8 +600,28 @@ guard's: a countdown, `CLAUDE_HTML_GUARD_WAIT` (a minute), then Cancel; with nob
 answer is the next prompt, one word, `cancel`, `allow`, `until` or `stop`.
 Figures more than six hours old, or none yet, never stop anything: the
 window and `claude-html --limits` say "no recent usage values". A rule
-acts on new prompts only: a task already running, and its sub-agents,
-carry on. It works with the guard off, through the same hook.
+stops new prompts you type only: a task already running, and its
+sub-agents, carry on. It works with the guard off, through the same hook.
+
+**Soft stop, for a session run by its agents.** A
+sub-agent's report reaches the session as a prompt nobody typed (a
+`<task-notification>`), and a report stopped would be lost: so reports are
+never stopped, and a session driven by them is wound down instead. Once a
+stop applies (a rule's ceiling reached, or the API budget spent; not after
+**Allow until the reset** or **Stop**):
+
+- each report still goes through, carrying a note for Claude (the prompt
+  hook's `additionalContext`): the stop rule is reached, which rule and the
+  week's figure; agents already running may finish and report; no new
+  agent and no new work; sum up for the owner and stop;
+- launching a new agent (the `Agent` tool, `Task` in older Claude Code) is
+  refused by a `PreToolUse` hook, with the same reason; every other tool
+  stays allowed, so running agents can finish their work.
+
+A prompt you type is stopped as before. When you let one through (**Allow
+once**, or `allow`), what it sets going is allowed too, its agents and
+their reports, until the next prompt you type in that session. With no rule
+and no budget set, the hooks start no command at all.
 
 **The week.** Claude Code's own `seven_day.resets_at` when it has given
 one (exact); else `CLAUDE_HTML_WEEK_RESET` ([Dashboard weeks](#dashboard-weeks));
@@ -591,11 +629,12 @@ else calendar weeks. A rule's time is local, on the clock, so across a
 change of the clocks it is still 20:00.
 
 **Announcements.** One line in Claude Code after a reply, through the Stop
-hook's `systemMessage`, once each: when a rule starts within twelve hours
-and the week is already within five points of it, and when it starts.
+hook's `systemMessage`, once each: when the week comes within five points
+of the ceiling in force, and when a lower ceiling comes into force within
+twelve hours and the week is already within five points of it.
 
 ```text
-⚠ claude-html · your stop rule starts Fri 20:00 at 80 % · week now 81 %
+⚠ claude-html · your stop rule is in force: stop at 75 % until Thu 20:00 · week now 71 %
 ```
 
 **Budget, for API use.** A dollar amount per day, week or month, warned
@@ -644,7 +683,7 @@ and `cost` fields, which older Claude Code versions do not send and which
 may change; a rule uses the week as last seen, so a prompt sent before the
 next refresh can pass a level by a few percent; other sessions running at
 the same time count toward the API budget once they end; nothing here
-stops work already running.
+stops work already running (the soft stop only keeps new agents from starting).
 
 ## Status line
 
@@ -653,7 +692,7 @@ reply. What it shows, in which order and how, is yours to choose; the
 defaults draw the line it always drew:
 
 ```text
-plan · 5 h ██████░░░░ 62 % ↻16:30 · week ██░░░░░░░░ 23 % ↻Tue 08:00 · stop at 80 % from Fri 20:00
+plan · 5 h ██████░░░░ 62 % ↻16:30 · week ██░░░░░░░░ 23 % ↻Tue 08:00 · stop at 80 % until Fri 20:00
 ```
 
 | Setting | What it is | Default |
@@ -676,7 +715,7 @@ Each item has a normal and a condensed form:
 | `ctx`, the context used | `ctx 41 %` | `ctx41%` |
 | `model`, the agent | `Opus 5.5` | `Op5.5` |
 | `project`, and its git branch | `Trading · v2` | `Tr.v2` |
-| `stop`, the stop rule that matters now | `stop at 80 % from Fri 20:00` | `stop80%` |
+| `stop`, the ceiling in force now (none after the last rule's time) | `stop at 80 % until Fri 20:00` | `stop80%` |
 | `budget`, for API use, when one is set | `week $38.20 of $50 ███████▌░░ 76 % ↻Tue 08:00` | `$38/50` |
 
 **auto** draws every item in its normal form, then, while the line is
@@ -743,12 +782,13 @@ Settings page.
 | `PreCompact` (`auto`, `manual`) | before a compaction | saves, detached so the compaction is not held up; the transcript keeps what it summarises |
 | `UserPromptSubmit` | before a prompt is sent | the [guard](#guard), and the [stop rules and budget](#limits-and-budget) |
 | `PreToolUse` (`Bash`) | before a command runs | the [guard](#guard) |
+| `PreToolUse` (`Agent\|Task`) | before a new agent is launched | the soft stop ([limits](#limits-and-budget)): refuses a new agent once a stop applies; says nothing otherwise |
 
 And `statusLine`, claude-html's [status line](#limits-and-budget), or
 claude-html's around yours.
 
 They are added beside the hooks you have; yours are read, never rewritten.
-`./install.sh --no-guard` leaves the guard's two out and turns it off; a
+`./install.sh --no-guard` leaves the guard's three out and turns it off; a
 later bare `./install.sh` (which is what an update runs) leaves them out
 while the conf says `CLAUDE_HTML_GUARD=off`.
 An install from before the guard gets them on the next `./install.sh`.

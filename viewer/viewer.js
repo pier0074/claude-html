@@ -49,23 +49,77 @@ var CH = (function () {
   // A Markdown pipe table: a header row, a row of dashes, then rows. The
   // dashes say how each column is aligned. A pipe written \| stays a pipe.
   var TROW = /^\s*\|.*\|\s*$/;
-  var TSEP = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+  var TSEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
   function cells(line) {
     return line.trim().replace(/^\|/, "").replace(/\|$/, "").replace(/\\\|/g, "\u0001")
       .split("|").map(function (c) { return c.replace(/\u0001/g, "|").trim(); });
   }
+  // A cell that is a figure: a count, an amount, a percentage, a size or a
+  // time — "1,234", "$38.20", "-4.5 %", "12 k", "3.2 MB", "850 ms", "×2".
+  // Bold or code marks around it are looked through; a dash is no value.
+  var NUMBER = /^[+\-−±~≈<>≤≥]?\s*[$€£¥₣]?\s*\d[\d,'’.   ]*(\s*(%|‰|[kKMBGT]i?B?|bytes?|tokens?|ms|s|sec|min|h|d|x|×|[$€£¥]|USD|EUR|CHF|GBP))?$/;
+  var BLANK = /^(|-|—|–|n\/a|\?)$/i;
+  function bare(c) { return c.replace(/^\*\*(.*)\*\*$/, "$1").replace(/^`(.*)`$/, "$1").trim(); }
   function table(lines) {
-    var align = cells(lines[1]).map(function (c) {
+    var body = lines.slice(2).map(cells), head = cells(lines[0]);
+    var align = cells(lines[1]).map(function (c, i) {
       var l = c.charAt(0) === ":", r = c.charAt(c.length - 1) === ":";
-      return l && r ? ' class="ac"' : r ? ' class="ar"' : "";
+      if (l && r) return ' class="ac"';
+      if (r) return ' class="ar"';
+      if (l) return "";
+      // Not aligned by the writer: a column of figures alone is set to the
+      // right, so its digits line up.
+      var seen = 0;
+      for (var k = 0; k < body.length; k++) {
+        var v = bare(body[k][i] == null ? "" : body[k][i]);
+        if (BLANK.test(v)) continue;
+        if (!NUMBER.test(v)) return "";
+        seen++;
+      }
+      return seen ? ' class="ar num"' : "";
     });
-    function tr(line, tag) {
-      return "<tr>" + cells(line).map(function (c, i) {
+    function tr(row, tag) {
+      return "<tr>" + row.map(function (c, i) {
         return "<" + tag + (align[i] || "") + ">" + inline(c) + "</" + tag + ">";
       }).join("") + "</tr>";
     }
-    return '<div class="tbl"><table class="md"><thead>' + tr(lines[0], "th") + "</thead><tbody>" +
-      lines.slice(2).map(function (l) { return tr(l, "td"); }).join("") + "</tbody></table></div>";
+    return '<div class="tbl"><table class="md"><thead>' + tr(head, "th") + "</thead><tbody>" +
+      body.map(function (r) { return tr(r, "td"); }).join("") + "</tbody></table></div>";
+  }
+  function isTableAt(lines, i) {
+    return TROW.test(lines[i]) && i + 1 < lines.length && TSEP.test(lines[i + 1]) &&
+           cells(lines[i]).length === cells(lines[i + 1]).length;
+  }
+
+  // What someone typed, as they typed it, but for its pipe tables, which
+  // are drawn as tables. A table inside a fenced block stays as it is
+  // written. Without a table, the one box it always was.
+  function typed(text) {
+    text = String(text == null ? "" : text);
+    if (text.indexOf("|") < 0) return '<div class="t">' + esc(text) + "</div>";
+    var lines = text.split("\n"), out = [], buf = [], fence = false, found = false;
+    function put() {
+      while (buf.length && !buf[buf.length - 1].trim()) buf.pop();
+      if (buf.length) out.push('<div class="t">' + esc(buf.join("\n")) + "</div>");
+      buf = [];
+    }
+    for (var i = 0; i < lines.length; i++) {
+      if (/^\s*```/.test(lines[i])) fence = !fence;
+      if (!fence && isTableAt(lines, i)) {
+        found = true;
+        put();
+        var rows = [lines[i], lines[++i]];
+        while (i + 1 < lines.length && TROW.test(lines[i + 1])) rows.push(lines[++i]);
+        out.push(table(rows));
+        while (i + 1 < lines.length && !lines[i + 1].trim()) i++;
+        continue;
+      }
+      if (!buf.length && found && !lines[i].trim()) continue;
+      buf.push(lines[i]);
+    }
+    if (!found) return '<div class="t">' + esc(text) + "</div>";
+    put();
+    return out.join("");
   }
 
   // Headings, bullet lists, pipe tables, and paragraphs that keep their line
@@ -95,8 +149,7 @@ var CH = (function () {
       var line = lines[i];
       var h = /^(#{1,6})\s+(.*)$/.exec(line);
       var b = /^\s*[-*]\s+(.+)$/.exec(line);
-      if (TROW.test(line) && i + 1 < lines.length && TSEP.test(lines[i + 1]) &&
-          cells(line).length === cells(lines[i + 1]).length) {
+      if (isTableAt(lines, i)) {
         // The blank lines around a table are its margins, not empty lines.
         while (para.length && !para[para.length - 1].trim()) para.pop();
         flush();
@@ -133,6 +186,80 @@ var CH = (function () {
     var tail = text.slice(last);
     if (tail.trim()) out.push(prose(tail.replace(/^\n+|\n+$/g, "")));
     return out.join("") || prose(text);
+  }
+
+  // ── a sub-agent's report ──────────────────────────────────────────
+  // What Claude Code hands the session when an agent it started is done:
+  // one <task-notification> block per agent, its tags each a field. The
+  // result is the agent's own words, Markdown as Claude's are; the rest is
+  // bookkeeping. A tag missing is a field left out, never an error.
+  function tag(block, name, whole) {
+    var open = "<" + name + ">", close = "</" + name + ">";
+    var a = block.indexOf(open);
+    if (a < 0) return null;
+    var b = whole ? block.lastIndexOf(close) : block.indexOf(close, a);
+    if (b < a) return null;
+    return block.slice(a + open.length, b);
+  }
+  function reportsOf(text) {
+    var out = [], re = /<task-notification>([\s\S]*?)<\/task-notification>/g, m;
+    text = String(text == null ? "" : text);
+    // The result is the agent's text and can hold anything, its own tags
+    // too: each block runs to the last close before the next block.
+    var starts = [];
+    while ((m = re.exec(text)) !== null) starts.push(m.index);
+    starts.forEach(function (s, k) {
+      var end = k + 1 < starts.length ? starts[k + 1] : text.length;
+      var chunk = text.slice(s, end), close = chunk.lastIndexOf("</task-notification>");
+      var b = chunk.slice("<task-notification>".length, close < 0 ? chunk.length : close);
+      var res = tag(b, "result", true);
+      // The fields are read from what is outside the result.
+      var rest = res === null ? b : b.replace("<result>" + res + "</result>", "");
+      var usage = tag(rest, "usage") || "";
+      out.push({
+        status: (tag(rest, "status") || "").trim(), summary: (tag(rest, "summary") || "").trim(),
+        note: (tag(rest, "note") || "").trim(), result: res === null ? "" : res.replace(/^\n+|\s+$/g, ""),
+        task: (tag(rest, "task-id") || "").trim(), tool: (tag(rest, "tool-use-id") || "").trim(),
+        file: (tag(rest, "output-file") || "").trim(), diag: (tag(rest, "diagnostics") || "").trim(),
+        tokens: (tag(usage, "subagent_tokens") || tag(usage, "total_tokens") || "").trim(),
+        uses: (tag(usage, "tool_uses") || "").trim(), ms: (tag(usage, "duration_ms") || "").trim(),
+        usage: usage.indexOf("<") < 0 ? usage.trim() : ""
+      });
+    });
+    return out;
+  }
+  function span(ms) {
+    var s = Math.round(Number(ms) / 1000);
+    if (!isFinite(s)) return "";
+    if (s < 60) return s + " s";
+    var m = Math.floor(s / 60);
+    return m < 60 ? m + " min " + (s % 60) + " s" : Math.floor(m / 60) + " h " + (m % 60) + " min";
+  }
+  var STATUS_CLASS = { completed: "ok", failed: "bad", killed: "bad", stopped: "warn", cancelled: "warn" };
+  function renderReport(text) {
+    var list = reportsOf(text);
+    // Not the shape it should be: shown as it is, folded.
+    if (!list.length) return '<pre class="code out">' + esc(text) + "</pre>";
+    return list.map(function (r) {
+      var facts = [];
+      if (r.tokens && /^\d+$/.test(r.tokens)) facts.push(fmtTokens(+r.tokens) + " tokens");
+      if (r.uses && /^\d+$/.test(r.uses)) facts.push(plural(+r.uses, "tool use"));
+      if (r.ms && /^\d+$/.test(r.ms)) facts.push(span(r.ms));
+      if (r.usage) facts.push(r.usage);
+      var meta = [];
+      if (r.note) meta.push('<div class="rpn">' + esc(r.note) + "</div>");
+      if (r.diag) meta.push('<div class="rpn">' + esc(r.diag) + "</div>");
+      [["task", r.task], ["tool use", r.tool], ["output", r.file]].forEach(function (kv) {
+        if (kv[1]) meta.push('<div class="rpk"><span>' + kv[0] + '</span><code class="ic">' + esc(kv[1]) + "</code></div>");
+      });
+      return '<div class="rp"><div class="rph">' +
+        (r.status ? '<span class="rps ' + (STATUS_CLASS[r.status] || "") + '">' + esc(r.status) + "</span>" : "") +
+        '<span class="rpt">' + inline(r.summary || "Agent report") + "</span>" +
+        (facts.length ? '<span class="rpf">' + esc(facts.join(" · ")) + "</span>" : "") + "</div>" +
+        (r.result ? '<div class="rpb">' + markdownish(r.result) + "</div>" : "") +
+        (meta.length ? '<details class="rpm"><summary>details</summary>' + meta.join("") + "</details>" : "") +
+        "</div>";
+    }).join("");
   }
 
   // ── diff ──────────────────────────────────────────────────────────
@@ -465,7 +592,7 @@ var CH = (function () {
       if (m.role === "user") {
         msg.push(i);
         prompt.push(m.side ? 0 : ++n);
-      } else if (m.role === "assistant" || m.role === "system" ||
+      } else if (m.role === "assistant" || m.role === "system" || m.role === "report" ||
                  (m.text && m.text.trim())) {
         msg.push(i);
         prompt.push(0);
@@ -481,11 +608,17 @@ var CH = (function () {
     if (m.role === "user") {
       if (m.side) {
         return "<div" + at + ' class="m user side"><div class="who">Sub-agent ' +
-          '<span class="ts">' + ts + '</span></div><div class="t">' + esc(m.text) + "</div></div>";
+          '<span class="ts">' + ts + "</span></div>" + typed(m.text) + "</div>";
       }
       return "<div" + at + ' class="m user prompt" data-p="' + plan.prompt[r] +
         '"><div class="who" role="heading" aria-level="2"><span class="pn">#' + plan.prompt[r] + "</span>You " +
-        '<span class="ts">' + ts + '</span></div><div class="t">' + esc(m.text) + "</div></div>";
+        '<span class="ts">' + ts + "</span></div>" + typed(m.text) + "</div>";
+    }
+    if (m.role === "report") {
+      // Not a prompt: no number, no rule above it, and never counted.
+      return "<div" + at + ' class="m report' + side + '"><div class="who">Agent report' +
+        (m.side ? " (to a sub-agent)" : "") + ' <span class="ts">' + ts + "</span></div>" +
+        renderReport(m.text) + "</div>";
     }
     if (m.role === "assistant") {
       var inner = "";
@@ -543,17 +676,24 @@ var CH = (function () {
     var i = plan.msg[r], m = msgs[i], text = m.text || "";
     var cc = Math.round(cpl * 1.2);              // code is set smaller
     var WHO = 27, GAP = 20, LINE = 24, CODE = 18.75, BOX = 32;
+    // Output and thinking start folded: a summary line each.
+    var FOLDED = 31;
     if (m.role === "user") {
       if (m.side) return [GAP + WHO + 4 + LINE * linesIn(text, cpl), GAP + WHO + 4 + LINE * linesIn(text, cpl)];
       var p = GAP + 14 + 25 + WHO + 4 + 25.6 * linesIn(text, Math.round(cpl * 0.94) - 2);
       return [p, p - 8];
     }
+    if (m.role === "report") {
+      // The heading, the result as prose, the folded details.
+      var body = reportsOf(text).map(function (x) { return x.result; }).join("\n");
+      var rp = GAP + WHO + 38 * Math.max(1, (text.match(/<task-notification>/g) || []).length) +
+               LINE * linesIn(body, cpl) + FOLDED;
+      return [rp, rp];
+    }
     if (m.role === "system") {
       var y = GAP + WHO + 21 * linesIn(cap(text, 1200), Math.round(cpl * 1.15));
       return [y, y];
     }
-    // Output and thinking start folded: a summary line each.
-    var FOLDED = 31;
     if (m.role !== "assistant") return [GAP + FOLDED, 0];
     var talk = text ? GAP + WHO + LINE * linesIn(text, cpl) + 8 : 0, all = talk || GAP + WHO;
     if (m.thinking) all += FOLDED;
@@ -668,16 +808,20 @@ var CH = (function () {
   function countPrompts(msgs) {
     return msgs.filter(function (m) { return m.role === "user" && !m.side; }).length;
   }
+  function countReports(msgs) {
+    return msgs.filter(function (m) { return m.role === "report"; }).length;
+  }
 
   return {
-    esc: esc, cap: cap, prose: prose,
+    esc: esc, cap: cap, prose: prose, typed: typed, table: table,
+    reportsOf: reportsOf, renderReport: renderReport,
     markdownish: markdownish, diffOps: diffOps, applyOps: applyOps,
     renderDiff: renderDiff, renderTool: renderTool,
     pairBareTools: pairBareTools, renderMessages: renderMessages,
     renderRows: renderRows, planRows: planRows, renderRow: renderRow,
     estimateRow: estimateRow, linesIn: linesIn, rowText: rowText, countIn: countIn,
     promptUnder: promptUnder, ownsFindKey: ownsFindKey,
-    countPrompts: countPrompts, resumable: resumable, resumeCmd: resumeCmd,
+    countPrompts: countPrompts, countReports: countReports, resumable: resumable, resumeCmd: resumeCmd,
     themeInit: themeInit, parseReset: parseReset, weekStart: weekStart,
     pref: pref, stored: stored, PREFS: PREFS, forgetPrefs: forgetPrefs,
     fmtTokens: fmtTokens, fmtMoney: fmtMoney, plural: plural

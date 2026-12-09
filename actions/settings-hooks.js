@@ -7,7 +7,7 @@
 //
 //   osascript -l JavaScript settings-hooks.js <settings.json> <scripts dir> add
 //   osascript -l JavaScript settings-hooks.js <settings.json> <scripts dir> remove
-//   … add no-guard     the saves only: the guard's two hooks left out, and
+//   … add no-guard     the saves only: the guard's hooks left out, and
 //                      taken out if an earlier install put them in
 //   … add keep-guard   the saves only: the guard's hooks left as they are,
 //                      for an install whose conf has the guard off
@@ -125,13 +125,16 @@ function run(argv) {
   // folder; any other is left from an install somewhere else.
   // save-session-link.sh is gone, but an early install may still have its
   // hook in settings.json: it is recognised so that it can go.
-  var ARGS = { "save-conversation.sh": ["", "--background"], "guard.sh": ["prompt", "bash"],
+  var ARGS = { "save-conversation.sh": ["", "--background"], "guard.sh": ["prompt", "bash", "agent"],
                "save-session-link.sh": [""] };
+  // The limits' soft stop refuses a new agent when a stop applies: the
+  // tool is Agent, and Task in the Claude Code releases before it.
+  var AGENT_MATCHER = "Agent|Task";
   var HOMEDIR = env("HOME");
   function parse(cmd) {
     // Unquoted, the path may hold a space: an install from before the
     // quoting wrote it so, and it is still this one's to repair or remove.
-    var m = /^\s*bash\s+(?:'((?:[^']|'\\'')*)'|([^\s'"][^'"]*?))(?:\s+(--background|prompt|bash))?\s*$/
+    var m = /^\s*bash\s+(?:'((?:[^']|'\\'')*)'|([^\s'"][^'"]*?))(?:\s+(--background|prompt|bash|agent))?\s*$/
       .exec(String(cmd || ""));
     if (!m) return null;
     var p = m[1] !== undefined ? m[1].replace(/'\\''/g, "'") : m[2], arg = m[3] || "";
@@ -215,6 +218,7 @@ function run(argv) {
       PreCompact: has("PreCompact", "save-conversation.sh", "", "auto") && has("PreCompact", "save-conversation.sh", "", "manual"),
       guardPrompt: has("UserPromptSubmit", "guard.sh", "prompt"),
       guardBash: has("PreToolUse", "guard.sh", "bash", "Bash"),
+      guardAgent: has("PreToolUse", "guard.sh", "agent", AGENT_MATCHER),
       statusLine: sl && sl.mine ? (sl.wrap !== null ? "wrapped" : "ours") : sl ? "other copy" :
         (data.statusLine && data.statusLine.command ? "yours" : "none"),
       cleanupPeriodDays: typeof data.cleanupPeriodDays === "number" ? data.cleanupPeriodDays : null
@@ -345,6 +349,15 @@ function run(argv) {
       added.push("PreToolUse/Bash");
     } else if (guardTimeouts("PreToolUse", "bash", "Bash")) {
       added.push("PreToolUse/Bash timeout " + GUARD_TIMEOUT);
+    }
+    // No window waits here: it answers at once, or says nothing. The same
+    // timeout all the same, so the guard's hooks are one set.
+    if (!already("PreToolUse", "guard.sh", "agent", AGENT_MATCHER)) {
+      hooks.PreToolUse = groups("PreToolUse").concat([
+        { matcher: AGENT_MATCHER, hooks: [{ type: "command", command: guard + " agent", timeout: GUARD_TIMEOUT }] }]);
+      added.push("PreToolUse/" + AGENT_MATCHER);
+    } else if (guardTimeouts("PreToolUse", "agent", AGENT_MATCHER)) {
+      added.push("PreToolUse/" + AGENT_MATCHER + " timeout " + GUARD_TIMEOUT);
     }
   }
 

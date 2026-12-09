@@ -2,9 +2,10 @@
 # The guard's hook: Claude Code runs it before a prompt is sent
 # (UserPromptSubmit) and before a Bash command runs (PreToolUse), with its
 # JSON note on stdin. guard.js does the judging; this decides whether it
-# needs to run at all.
+# needs to run at all. And before a new agent is launched (PreToolUse on
+# Agent and Task), for the limits' soft stop alone.
 #
-#   guard.sh prompt     guard.sh bash
+#   guard.sh prompt     guard.sh bash     guard.sh agent
 #
 # It fails open: whatever goes wrong — no engine, no redact.js, a note it
 # cannot read — it prints nothing and exits 0, and the prompt or the
@@ -12,24 +13,49 @@
 
 umask 077
 KIND="${1:-}"
-case "$KIND" in prompt|bash) ;; *) exit 0 ;; esac
+case "$KIND" in prompt|bash|agent) ;; *) exit 0 ;; esac
 NOTE=""
 IFS= read -r -t 5 -d '' NOTE || true
 [ -n "$NOTE" ] || exit 0
-# A sub-agent's report, which Claude Code hands the session as a prompt
-# made only of <task-notification> blocks: Claude wrote it and has seen
-# it, so neither check has anything to protect, and a block would lose
-# the report for good (it cannot be sent again). Text typed with it is
-# not exempt: the note must start and end with the tags.
-_re='"prompt"[[:space:]]*:[[:space:]]*"(\\n|[[:space:]])*<task-notification>'
-_re2='</task-notification>(\\n|[[:space:]])*"'
-[[ "$NOTE" =~ $_re ]] && [[ "$NOTE" =~ $_re2 ]] && exit 0
-
 # Every fork costs a few milliseconds on every prompt, so the common path
 # takes none it can do without.
 HERE="${BASH_SOURCE[0]%/*}"
 [ "$HERE" = "${BASH_SOURCE[0]}" ] && HERE=.
 case "$HERE" in /*) ;; *) HERE="$PWD/$HERE" ;; esac
+# The soft stop (limits.sh): with a stop rule or an API budget set and
+# reached, a sub-agent's report goes through with a note for Claude to
+# wind down, and a new agent is refused. With neither set, this is a
+# file sourced and a few variables read, and no command is started.
+ch_soft() {   # report|agent
+  . "$HERE/lib/conf.sh" 2>/dev/null || return 0
+  [ -f "$HERE/lib/limits.sh" ] && . "$HERE/lib/limits.sh" 2>/dev/null || return 0
+  ch_lim_settings
+  [ -n "$CH_LIM_ON" ] && { [ "$CH_LIM_N" -gt 0 ] || [ "$CH_LIM_BC" -gt 0 ]; } || return 0
+  local out
+  out="$(ch_lim_"$1" "$NOTE" 2>/dev/null)"
+  case "$out" in '{'*'}') printf '%s\n' "$out" ;; esac
+  return 0
+}
+# A new agent (PreToolUse on Agent, or Task, its older name): only the
+# soft stop has anything to say about it.
+if [ "$KIND" = agent ]; then
+  _re='"tool_name"[[:space:]]*:[[:space:]]*"(Agent|Task)"'
+  [[ "$NOTE" =~ $_re ]] && ch_soft agent
+  exit 0
+fi
+# A sub-agent's report, which Claude Code hands the session as a prompt
+# made only of <task-notification> blocks: Claude wrote it and has seen
+# it, so the secret check has nothing to protect, and a block would lose
+# the report for good (it cannot be sent again). It is never stopped;
+# when a stop applies, it carries the soft stop's note. Text typed with
+# it is not exempt: the note must start and end with the tags.
+_re='"prompt"[[:space:]]*:[[:space:]]*"(\\n|[[:space:]])*<task-notification>'
+_re2='</task-notification>(\\n|[[:space:]])*"'
+if [ "$KIND" = prompt ] && [[ "$NOTE" =~ $_re ]] && [[ "$NOTE" =~ $_re2 ]]; then
+  ch_soft report
+  exit 0
+fi
+
 # shellcheck source=lib/conf.sh
 . "$HERE/lib/conf.sh" 2>/dev/null || exit 0
 # The owner's stop rules and API budget (limits.sh), before the secret

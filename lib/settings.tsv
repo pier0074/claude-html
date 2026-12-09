@@ -32,7 +32,7 @@ CLAUDE_HTML_GUARD_DIALOG	guard	Asks in	enum	on|off	on	guard	-	on: a window when 
 CLAUDE_HTML_GUARD_WAIT	guard	Windows wait	duration	-	1m	guard	-	how long the guard's, the stop and the confirmation windows wait before Cancel: 45s, 2m, 1m30s, from 30 seconds to 60 minutes
 @limits	Limits & budget
 CLAUDE_HTML_LIMITS	limits	Limits	enum	on|off	on	limits-and-budget	-	off: no stop, no announcement, no budget warning, no banner; the figures still show
-CLAUDE_HTML_LIMIT_RULES	limits	Stop rules	rules	-	none	limits-and-budget	panel	from that weekday and time until the weekly reset, a new prompt past that % asks first
+CLAUDE_HTML_LIMIT_RULES	limits	Stop rules	rules	-	none	limits-and-budget	panel	a ceiling until that weekday and time, counted from the weekly reset: a new prompt past that % asks first; after the last rule, none until the reset
 CLAUDE_HTML_BUDGET	limits	Budget	budget	-	none	limits-and-budget	panel	dollars per day, week or month, for API use
 CLAUDE_HTML_BUDGET_WARN	limits	Budget warnings	warn	-	80 95	limits-and-budget	panel	the budget's two warning levels, in percent
 CLAUDE_HTML_LIMIT_NOTIFY	limits	Banner	enum	on|off	off	limits-and-budget	panel	a desktop banner for rule announcements and budget warnings

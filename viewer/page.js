@@ -398,6 +398,8 @@
   var counts = CH.plural(prompts, "prompt") + " · " + CH.plural(data.messages.length, "message") +
     " · from " + (meta.kind || "");
   if ((data.agents || []).length) counts += " · " + CH.plural(data.agents.length, "sub-agent");
+  var reports = CH.countReports(data.messages);
+  if (reports) counts += " · " + CH.plural(reports, "agent report");
   document.getElementById("counts").textContent = counts;
 
   // What this conversation cost, in one line: the total, then where it went.
@@ -494,7 +496,7 @@
   function shownInBoth(r) {
     if (r === R) return true;
     var m = msgs[plan.msg[r]];
-    return m.role === "user" || m.role === "system" || (m.role === "assistant" && !!m.text);
+    return m.role === "user" || m.role === "system" || m.role === "report" || (m.role === "assistant" && !!m.text);
   }
 
   function mode(m, opening) {

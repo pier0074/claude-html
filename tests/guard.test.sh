@@ -759,7 +759,7 @@ wcli --guard wait default >/dev/null
 reset; ENG=node
 LNOW=1795267740; LR=1795503600
 printf 'asof=%s\nweek_pct=81\nweek_reset=%s\nplan_seen=%s\n' "$LNOW" "$LR" "$LNOW" > "$H/.claude/.claude-html.limits"
-printf 'CLAUDE_HTML_LIMIT_RULES="fri 20:00 80%%"\n' >> "$CONFF"
+printf 'CLAUDE_HTML_LIMIT_RULES="sun 20:00 80%%"\n' >> "$CONFF"
 lh() { hook prompt "$1" CLAUDE_HTML_TEST_NOW="$LNOW" TZ=Europe/Zurich; }
 check "a rule in force, a secret in the prompt: the rule asks first" \
   "$(lh "$T/note.secret" | grep -c 'weekly limit rule reached')" 1
@@ -770,7 +770,9 @@ check "  allowed once, the secret check still stops it" \
 rm -f "$H/.claude/.claude-html-guard/limits-$SIDL"
 check "  and with the guard off, the rule still stops a prompt" \
   "$(hook prompt "$T/note.clean" CLAUDE_HTML_TEST_NOW="$LNOW" TZ=Europe/Zurich CLAUDE_HTML_GUARD=off | grep -c 'weekly limit rule reached')" 1
-check "  a sub-agent's report is never stopped by a rule" "$(lh "$T/note.notify")" ""
+check "  a sub-agent's report is never stopped by a rule: it goes, with a note to wind down" \
+  "$(lh "$T/note.notify" | grep -c '"decision"') $(lh "$T/note.notify" | grep -c '"additionalContext":"claude-html: the owner'"'"'s weekly stop rule is reached')" "0 1"
+check "  a new agent is refused by a rule" "$(printf '{"session_id":"x","tool_name":"Agent","tool_input":{}}' > "$T/note.agent"; hook agent "$T/note.agent" CLAUDE_HTML_TEST_NOW="$LNOW" TZ=Europe/Zurich | grep -c '"permissionDecision":"deny"')" 1
 check "  a command is never stopped by a rule" "$(hook bash "$T/note.bash_clean" CLAUDE_HTML_TEST_NOW="$LNOW" TZ=Europe/Zurich)" ""
 rm -f "$H/.claude/.claude-html.limits" "$H/.claude/.claude-html.limits-marks"; rm -rf "$H/.claude/.claude-html-guard"
 
@@ -779,9 +781,9 @@ S="$T/settings.json"
 printf '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"theirs.sh"}]}]}}\n' > "$S"
 node "$HERE/actions/settings-hooks.js" "$S" "$HERE" add >/dev/null
 node "$HERE/actions/settings-hooks.js" "$S" "$HERE" add >/dev/null
-check "install adds the two guard hooks once, beside the user's" \
-  "$(grep -c 'guard.sh' "$S") $(grep -c 'theirs.sh' "$S") $(grep -c '"matcher": "Bash"' "$S")" "2 1 1"
-check "  with a timeout past the longest wait, 60 minutes" "$(grep -A2 'guard.sh' "$S" | grep -c '"timeout": 3660')" 2
+check "install adds the three guard hooks once, beside the user's" \
+  "$(grep -c 'guard.sh' "$S") $(grep -c 'theirs.sh' "$S") $(grep -c '"matcher": "Bash"' "$S") $(grep -c '"matcher": "Agent|Task"' "$S") $(grep -c "guard.sh' agent\"" "$S")" "3 1 1 1 1"
+check "  with a timeout past the longest wait, 60 minutes" "$(grep -A2 'guard.sh' "$S" | grep -c '"timeout": 3660')" 3
 # An install from when the window waited ten minutes: its two at 660.
 node -e 'var fs=require("fs"),p=process.argv[1],s=JSON.parse(fs.readFileSync(p,"utf8"));
   ["UserPromptSubmit","PreToolUse"].forEach(function(e){s.hooks[e].forEach(function(g){g.hooks.forEach(function(h){
@@ -789,8 +791,8 @@ node -e 'var fs=require("fs"),p=process.argv[1],s=JSON.parse(fs.readFileSync(p,"
   fs.writeFileSync(p,JSON.stringify(s,null,2))' "$S"
 R="$(node "$HERE/actions/settings-hooks.js" "$S" "$HERE" add)"
 check "an older install's 660 is set to 3660 where it stands, nothing added" \
-  "$(grep -c 'guard.sh' "$S") $(grep -A2 'guard.sh' "$S" | grep -c '"timeout": 3660') $(grep -c '"timeout": 660' "$S") $(grep -c 'theirs.sh' "$S")" "2 2 0 1"
-check "  and the installer says so" "$(printf '%s' "$R" | grep -c '"UserPromptSubmit timeout 3660","PreToolUse/Bash timeout 3660"')" 1
+  "$(grep -c 'guard.sh' "$S") $(grep -A2 'guard.sh' "$S" | grep -c '"timeout": 3660') $(grep -c '"timeout": 660' "$S") $(grep -c 'theirs.sh' "$S")" "3 3 0 1"
+check "  and the installer says so" "$(printf '%s' "$R" | grep -c '"UserPromptSubmit timeout 3660","PreToolUse/Bash timeout 3660","PreToolUse/Agent|Task timeout 3660"')" 1
 check "  a second run finds nothing to do" "$(node "$HERE/actions/settings-hooks.js" "$S" "$HERE" add | grep -c timeout)" 0
 node "$HERE/actions/settings-hooks.js" "$S" "$HERE" add no-guard >/dev/null
 check "--no-guard leaves them out, and takes out ones already there" "$(grep -c 'guard.sh' "$S") $(grep -c 'theirs.sh' "$S")" "0 1"

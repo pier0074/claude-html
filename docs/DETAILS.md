@@ -36,7 +36,17 @@ offers match case, and skips what Conversation hides. Both use one control,
 
 **Sub-agents stay with their conversation**: each has its own page, linked
 from the call that spawned it and linking back; the index counts them
-rather than listing them.
+rather than listing them. What an agent reports back reaches the session as
+a prompt nobody typed (a `<task-notification>`): the page shows it as an
+**Agent report**, its summary and status on top, the agent's words as prose,
+ids, output file and usage folded under **details**. It is not numbered, not
+counted as a prompt, and not a stop for the arrows; find and the index's
+search still reach it ("agent report").
+
+**Tables.** A GitHub pipe table is drawn as a table wherever prose appears:
+Claude's replies, agent reports, and your prompts and sub-agents' (there only
+the table is drawn; the rest stays as typed). A column of figures alone is
+set to the right; a wide table scrolls in its own box.
 
 **What it cost.** Each session totals its replies' tokens: a column on the
 index, and under the title the total, output, input, cached, replies and
@@ -557,7 +567,9 @@ How the figures travel:
           ▼
   ~/.claude/.claude-html.limits   the latest figures and when they were seen
           │
-          ├──▶ guard.sh (UserPromptSubmit): a rule in force and reached ──▶ the stop window
+          ├──▶ guard.sh (UserPromptSubmit): the ceiling in force reached ──▶ the stop window
+          │      an agent's report: let through, a note to wind down (additionalContext)
+          ├──▶ guard.sh agent (PreToolUse, Agent|Task): a stop reached ──▶ no new agent
           ├──▶ save-conversation.sh --background (Stop): announce a rule once ──▶ systemMessage
           └──▶ the build (limits.sh ──▶ convert.js): the plan line, Limits & budget
                        │  the budget period's cost (limits.js weekSpend: recorded,
@@ -567,16 +579,17 @@ How the figures travel:
 ```
 
 All bash and builtins: the status line usually starts one `date`; the
-prompt hook with no rule or budget starts nothing. A rule's start is worked
-out once a week. Announcements and "Allow until the reset" are kept in
+prompt hook with no rule or budget starts nothing. Each rule is a ceiling
+until its time, counted from the reset; the rules' times are worked out once
+a week. Announcements and "Allow until the reset" are kept in
 `~/.claude/.claude-html.limits-marks` until they expire. The page writes
 nothing: **apply** is a `claude-html://limits/…` link, checked by the helper
 or `handler.sh`, then by the command, which asks, Cancel the default.
 
 **Limits to know.** Figures update only while Claude Code runs, so displays
 say "as of". Anthropic decides the `rate_limits` and `cost` fields; older
-versions lack them. A stop acts on new prompts only, not running tasks or
-their sub-agents, and uses the last figures, so a prompt can pass a level by
+versions lack them. A stop acts on new prompts typed and, softly, on new
+agents (the soft stop), never on running tasks, and uses the last figures, so a prompt can pass a level by
 a few percent. See [SETUP.md](SETUP.md#limits-and-budget).
 
 ## Privacy

@@ -115,13 +115,60 @@ overflow-wrap:anywhere}
 white-space:pre-wrap;overflow-wrap:anywhere}
 .add{background:rgba(64,160,96,.16)} .del{background:rgba(200,72,72,.16)}
 .hunk{color:var(--dim)} .ctx{opacity:.75}
-/* A Markdown table in a reply, drawn as one. Wide ones scroll in their own
-   box rather than push the page sideways. */
-.tbl{overflow-x:auto;margin:6px 0 10px}
-table.md{border-collapse:collapse;font-size:13px;line-height:1.45}
-table.md th,table.md td{border:1px solid var(--line);padding:4px 10px;text-align:left;vertical-align:top}
-table.md th{background:var(--code);font-weight:600}
+/* A Markdown table, in a reply, a report or a prompt, drawn as one: a
+   rounded box with its own scrollbar, so a wide table scrolls inside it
+   and never widens the page; a header set apart, rows banded, figures
+   lined up on the right. The box is as wide as the table, up to the
+   column. */
+:root{--th:#efebe3;--zebra:rgba(120,100,70,.045);--thline:#cfc8bc}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--th:#26241c;--zebra:rgba(255,240,200,.035);--thline:#46423a}}
+:root[data-theme=dark]{--th:#26241c;--zebra:rgba(255,240,200,.035);--thline:#46423a}
+.tbl{display:block;width:fit-content;max-width:100%;overflow-x:auto;margin:8px 0 12px;
+border:1px solid var(--line);border-radius:6px;-webkit-overflow-scrolling:touch}
+table.md{border-collapse:separate;border-spacing:0;font-size:13px;line-height:1.45;
+white-space:normal;overflow-wrap:normal;word-break:normal}
+table.md th,table.md td{padding:6px 12px;text-align:left;vertical-align:top;
+border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
+table.md th:last-child,table.md td:last-child{border-right:0}
+table.md tbody tr:last-child td{border-bottom:0}
+table.md th{background:var(--th);font-weight:600;border-bottom:2px solid var(--thline);white-space:nowrap}
+table.md tbody tr:nth-child(even) td{background:var(--zebra)}
+table.md tbody tr:hover td{background:rgba(200,160,60,.09)}
+/* A cell holds a phrase, not a paragraph: it may wrap, but no narrower
+   than a few words, so a wide table scrolls rather than stacks letters. */
+table.md td{min-width:4em;max-width:42em}
 table.md .ar{text-align:right} table.md .ac{text-align:center}
+/* At phone width a table squeezed to the screen stacks its words a few
+   to a line: it keeps its own width instead, and scrolls in its box. */
+@media (max-width:700px){table.md{width:max-content}table.md td{min-width:0}}
+table.md .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+table.md .ic{font-size:12px;padding:0 4px;white-space:nowrap;border:1px solid var(--line)}
+/* In a prompt, at the prompt's own indent and at the weight of a table,
+   not of the question around it. */
+.user .tbl{margin-left:14px;font-weight:400}
+.m.prompt .tbl{margin-left:17px}
+
+/* A sub-agent's report: not something you said, so no number and no rule
+   above it; a quiet box, its summary and status on top, the agent's own
+   words as prose, the bookkeeping folded. */
+.report .who{color:var(--a)}
+.rp{border:1px solid var(--line);border-left:3px solid var(--a);border-radius:6px;padding:8px 12px;margin:4px 0 8px;
+background:linear-gradient(var(--zebra),var(--zebra))}
+.rp+.rp{margin-top:10px}
+.rph{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-weight:600}
+.rps{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;border-radius:3px;
+padding:1px 6px;border:1px solid var(--line);color:var(--dim)}
+.rps.ok{color:var(--u);border-color:var(--u)} .rps.bad{color:#c0392b;border-color:#c0392b}
+.rps.warn{color:#b7791f;border-color:#b7791f}
+.rpt{flex:1 1 20em;min-width:0}
+.rpf{font-size:11.5px;font-weight:400;color:var(--dim);white-space:nowrap}
+.rpb{margin-top:8px}
+.rpb .t{white-space:pre-wrap;word-break:break-word;margin-bottom:8px}
+.rpb ul{margin:4px 0 10px;padding-left:20px}
+.rpm{margin:6px 0 0}
+.rpn{font-size:12px;color:var(--dim);margin:2px 0 4px;white-space:pre-wrap}
+.rpk{font-size:12px;color:var(--dim);display:flex;gap:8px;align-items:baseline;margin:2px 0;overflow-wrap:anywhere}
+.rpk span{min-width:5.5em}
 a{color:inherit}
 .resume{display:flex;gap:8px;align-items:center;margin-top:8px}
 /* display:flex outranks the hidden attribute, which left an empty box and a

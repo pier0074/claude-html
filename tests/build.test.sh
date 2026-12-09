@@ -148,5 +148,16 @@ build "$(ck short ',"readChunk":4096,"lineMax":8192')" >/dev/null
 check "a line longer than can be read is passed over, the rest kept" \
   "$(grep -c 'a long one' "$T/k/short/sessions/$ID.html") $(grep -c 'question 9 with' "$T/k/short/sessions/$ID.html") $(grep -c 'question 1 with' "$T/k/short/sessions/$ID.html")" "0 1 1"
 
+# ── a table in the first prompt is not its title ────────────────────
+mkdir -p "$T/t/out" "$T/t/projects/-x-app"
+ID=ffffffff-0000-0000-0000-000000000006
+J="$T/t/projects/-x-app/$ID.jsonl"
+node -e 'process.stdout.write(JSON.stringify({type:"user",cwd:"/x/app",timestamp:"2026-09-11T10:00:00Z",
+  message:{role:"user",content:"Compare these providers:\n| Provider | Errors |\n|---|---:|\n| A | 3 |\nKeep A."}})+"\n")' > "$J"
+CT="{\"root\":\"$T/t/none\",\"out\":\"$T/t/out\",\"projects\":\"$T/t/projects\",\"here\":\"$HERE\",\"exportPath\":\"/nonexistent\"}"
+build "$CT" >/dev/null
+check "a table in the first prompt is left out of the title" \
+  "$(grep -c 'Compare these providers: Keep A' "$T/t/out/index.html") $(grep -c '| Provider' "$T/t/out/index.html")" "1 0"
+
 echo
 verdict

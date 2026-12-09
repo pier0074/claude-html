@@ -1,7 +1,7 @@
 // The plan line, the budget line and the Limits & budget section, on the
 // index and the Token usage page. The build put what limits.sh worked out
 // into the page's data as "limits" (settings, the week, the rules with
-// their starts, the latest figures from Claude Code's status line, all as
+// their windows, the latest figures from Claude Code's status line, all as
 // of the build) and what limits.js counted as "spend". The page writes
 // nothing: "apply" is a claude-html://limits link, which asks in a window
 // of its own before anything changes, and "copy command" gives the same
@@ -29,16 +29,17 @@ var CHPlan = (function () {
   function dollars(a) { return "$" + a; }
   function ruleName(r) { return cap(r.day) + " " + r.time; }
 
-  // The rule that matters now: of those in force, the lowest; else the
-  // next to start. As the status line and the stop decide it.
+  // The ceiling in force now: the rule whose window [from, until) holds
+  // now, the lower of two at the same time; none after the last rule's
+  // time, until the reset. As the status line and the stop decide it.
   function current(L) {
-    var now = L.now, reset = L.week && L.week.reset, best = null, next = null;
+    var now = L.now, reset = L.week && L.week.reset, best = null;
+    if (!(now < reset)) return null;
     (L.rules || []).forEach(function (r) {
-      if (typeof r.start !== "number") return;
-      if (r.start <= now && now < reset) { if (!best || r.pct < best.pct) best = r; }
-      else if (!next || r.start < next.start) next = r;
+      if (typeof r.from !== "number" || typeof r.until !== "number") return;
+      if (r.from <= now && now < r.until && (!best || r.pct < best.pct)) best = r;
     });
-    return best ? { rule: best, force: true } : next ? { rule: next, force: false } : null;
+    return best ? { rule: best, force: true } : null;
   }
 
   function bar(p, mark, label) {
@@ -61,14 +62,13 @@ var CHPlan = (function () {
       }
       if (P.week) {
         var mark = cur ? cur.rule.pct : 0;
-        out += SEP + 'week: ' + bar(P.week.pct, mark, cur ? "from " + ruleName(cur.rule) : "") +
+        out += SEP + 'week: ' + bar(P.week.pct, mark, cur ? "until " + ruleName(cur.rule) : "") +
           ' <b class="' + level(P.week.pct) + '">' + pct(P.week.pct) + "</b>" +
           SEP + '<span class="pd">resets ' + esc(day(P.week.reset)) + "</span>";
         if (cur) {
           var hit = cur.force && P.week.pct >= cur.rule.pct;
-          out += SEP + '<span class="pstop' + (hit ? " warn" : "") + '" title="' +
-            (cur.force ? "in force: a new prompt past this asks first" : "the next rule to start") + '">stop at ' +
-            cur.rule.pct + " % from " + esc(ruleName(cur.rule)) + "</span>";
+          out += SEP + '<span class="pstop' + (hit ? " warn" : "") + '" title="the ceiling in force: a new prompt past this asks first">stop at ' +
+            cur.rule.pct + " % until " + esc(ruleName(cur.rule)) + "</span>";
         }
       }
       out += SEP + '<span class="pasof" title="the last figures Claude Code gave its status line; they update while Claude Code runs">as of ' +
@@ -176,14 +176,14 @@ var CHPlan = (function () {
       if (!L.on) h += '<p class="lnote">Limits are off: no stop, no announcement, no budget warning. <code>claude-html --limits on</code> turns them on.</p>';
       h += '<div class="lrow"><span class="lk">Stop rules</span><div class="lv">';
       state.rules.forEach(function (r, i) {
-        h += '<div class="lrule">from <select data-i="' + i + '" data-f="day" aria-label="day">' +
+        h += '<div class="lrule">until <select data-i="' + i + '" data-f="day" aria-label="day">' +
           DAYS.map(function (d) { return opt(d, r.day, cap(d)); }).join("") + "</select> " +
           '<input data-i="' + i + '" data-f="time" value="' + esc(r.time) + '" size="5" aria-label="time"' + (bad["t" + i] ? ' class="bad"' : "") + "> stop at " +
           '<input data-i="' + i + '" data-f="pct" value="' + esc(r.pct) + '" size="3" aria-label="percent"' + (bad["p" + i] ? ' class="bad"' : "") + "> % " +
           '<button class="lx" data-del="' + i + '" title="remove this rule" aria-label="remove this rule">×</button></div>';
       });
       h += '<div class="lrule">' + (state.rules.length < 8 ? '<button class="ladd">+ add a rule</button> ' : "") +
-        '<span class="lh">each rule: from that moment until the weekly reset, a new prompt past that % asks first</span></div>';
+        '<span class="lh">each rule is a ceiling until its time, counted from the weekly reset: a new prompt past that % asks first; after the last, none until the reset</span></div>';
       h += "</div>" + meta("CLAUDE_HTML_LIMIT_RULES") + "</div>";
       h += '<div class="lrow"><span class="lk">Budget</span><div class="lv">' +
         '<input data-f="amount" value="' + esc(state.amount) + '" size="7" aria-label="budget in dollars"' + (bad.amount ? ' class="bad"' : "") + '> $ per ' +
